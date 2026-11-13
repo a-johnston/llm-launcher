@@ -159,6 +159,17 @@ def test_serve_args_default_to_the_network(monkeypatch: pytest.MonkeyPatch) -> N
     assert cli.serve_args(None, None, False) == ["--host", "0.0.0.0", "--api-key", "from-env"]
     assert cli.serve_args("192.168.0.179", "given", False) == ["--host", "192.168.0.179", "--api-key", "given"]
     assert cli.serve_args(None, None, True) == []
+    assert cli.serve_args(None, None, True, ["*"]) == ["--cors-origin", "*"]
+    assert cli.serve_args("10.0.0.2", "k", False, ["http://a", "https://b:8443"]) == [
+        "--host",
+        "10.0.0.2",
+        "--api-key",
+        "k",
+        "--cors-origin",
+        "http://a",
+        "--cors-origin",
+        "https://b:8443",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -168,6 +179,12 @@ def test_serve_args_default_to_the_network(monkeypatch: pytest.MonkeyPatch) -> N
         (["--host", "192.168.0.179"], ["--host", "192.168.0.179", "--api-key", "123"]),
         (["--api-key", "k e y"], ["--host", "0.0.0.0", "--api-key", "k e y"]),
         (["--local"], []),
+        (["--cors-origin", "*"], ["--host", "0.0.0.0", "--api-key", "123", "--cors-origin", "*"]),
+        (
+            ["--cors-origin", "http://a", "--cors-origin", "https://b"],
+            ["--host", "0.0.0.0", "--api-key", "123", "--cors-origin", "http://a", "--cors-origin", "https://b"],
+        ),
+        (["--local", "--cors-origin", "http://localhost:5173"], ["--cors-origin", "http://localhost:5173"]),
     ],
 )
 def test_dry_run_passes_the_serve_flags(

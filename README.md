@@ -34,6 +34,9 @@ config file). Clients send it as `Authorization: Bearer KEY`.
 | `--host ADDR` | listen on `ADDR` instead (for example only the LAN address) |
 | `--api-key KEY` | use `KEY` |
 | `--local` | this PC only: the config's `127.0.0.1`, no key |
+| `--cors-origin ORIGIN` | let web pages from `ORIGIN` call `/v1/*` (repeatable; `'*'` for any page). Passed through as Basalt's own `--cors-origin`, which replaces any `cors-origin` list in the config and works with `--local` too |
+
+Quote `'*'` in fish, which otherwise treats it as a glob.
 
 | ID | Config | Pack |
 | --- | --- | --- |
@@ -52,6 +55,7 @@ basalt-launcher --list
 basalt-launcher swift-e3d6s --dry-run
 basalt-launcher gyro-coder
 basalt-launcher exl3-166 --local
+basalt-launcher gyro-coder --cors-origin https://chat.example.com
 ```
 
 `--dry-run` prints the command, network flags included, without checking files or the engine. Edit the JSON configs to change engine flags

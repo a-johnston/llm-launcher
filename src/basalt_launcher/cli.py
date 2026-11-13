@@ -22,12 +22,15 @@ DEFAULT_HOST = "0.0.0.0"
 DEFAULT_API_KEY = "123"
 
 
-def serve_args(host: str | None, api_key: str | None, local: bool) -> list[str]:
-    """The `basalt serve` flags after the config: none with `local` (the config's 127.0.0.1, no key), else the
-    listen address and the API key."""
-    if local:
-        return []
-    return ["--host", host or DEFAULT_HOST, "--api-key", api_key or os.environ.get("BASALT_API_KEY") or DEFAULT_API_KEY]
+def serve_args(host: str | None, api_key: str | None, local: bool, cors_origins: Sequence[str] = ()) -> list[str]:
+    """The `basalt serve` flags after the config: the listen address and the API key unless `local` (the config's
+    127.0.0.1, no key), then one `--cors-origin` per origin, passed through for Basalt to check."""
+    network = (
+        []
+        if local
+        else ["--host", host or DEFAULT_HOST, "--api-key", api_key or os.environ.get("BASALT_API_KEY") or DEFAULT_API_KEY]
+    )
+    return [*network, *(arg for origin in cors_origins for arg in ("--cors-origin", origin))]
 
 
 class LauncherError(Exception):
@@ -107,11 +110,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--api-key", help=f"the key clients must send (default: BASALT_API_KEY, else the placeholder {DEFAULT_API_KEY!r})"
     )
+    parser.add_argument(
+        "--cors-origin",
+        action="append",
+        default=[],
+        metavar="ORIGIN",
+        help="let web pages from ORIGIN (like https://chat.example.com, or '*' for any) call /v1/*; repeatable, passed "
+        "to basalt serve, and replaces the config's cors-origin list",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
     if args.local and (args.host or args.api_key):
         parser.error("--local serves this PC only and takes neither --host nor --api-key")
-    extra = serve_args(args.host, args.api_key, args.local)
+    extra = serve_args(args.host, args.api_key, args.local, args.cors_origin)
     if args.list:
         print_configurations(configs)
         return 0
