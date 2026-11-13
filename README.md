@@ -28,9 +28,13 @@ The launcher serves the network by default, because the clients run on other mac
 over the config's `127.0.0.1`, and Basalt wants a key whenever it listens beyond this PC (a key cannot be put in a
 config file). Clients send it as `Authorization: Bearer KEY`.
 
+There is no default key: without `--local`, the launcher stops before the menu unless `--api-key` or `BASALT_API_KEY`
+gives one. A fish universal variable keeps it out of each command line you type: `set -Ux BASALT_API_KEY ...`. (The
+server still gets it as `--api-key KEY`, since Basalt takes a key only on its command line, so `ps` shows it.)
+
 | Flag | Effect |
 | --- | --- |
-| (none) | listen on `0.0.0.0` with the key from `BASALT_API_KEY`, else the placeholder `123` |
+| (none) | listen on `0.0.0.0` with the key from `BASALT_API_KEY` (required) |
 | `--host ADDR` | listen on `ADDR` instead (for example only the LAN address) |
 | `--api-key KEY` | use `KEY` |
 | `--local` | this PC only: the config's `127.0.0.1`, no key |
@@ -58,7 +62,8 @@ basalt-launcher exl3-166 --local
 basalt-launcher gyro-coder --cors-origin https://chat.example.com
 ```
 
-`--dry-run` prints the command, network flags included, without checking files or the engine. Edit the JSON configs to change engine flags
+`--dry-run` prints the command, network flags included, without checking files or the engine; it still needs a key
+unless `--local`, and prints it. Edit the JSON configs to change engine flags
 (context, KV format, VRAM reserve, profile); the launcher passes them through untouched.
 
 ## Engine and Python

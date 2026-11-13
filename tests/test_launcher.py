@@ -8,6 +8,9 @@ import pytest
 from basalt_launcher import cli
 from basalt_launcher.config import PRESETS, LaunchConfig, configurations
 
+KEY = "test-key"
+NETWORK = ["--host", "0.0.0.0", "--api-key", KEY]
+
 
 def write_config(folder: Path, model: str = "pack dir/model;literal.basalt", profile: str | None = None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
@@ -25,6 +28,7 @@ def preset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LaunchConfig:
     pack.touch()
     config = LaunchConfig("test", "Test model", "Test preset", config_path)
     monkeypatch.setattr(cli, "configurations", lambda: (config,))
+    monkeypatch.setenv("BASALT_API_KEY", KEY)
     return config
 
 
@@ -65,7 +69,7 @@ def test_dry_run_needs_neither_files_nor_engine(
     assert cli.main([preset.id, "--dry-run"]) == 0
     words = shlex.split(capsys.readouterr().out.strip())
     assert words[:3] == ["cd", str(preset.config.parent), "&&"]
-    assert words[3:] == preset.command("/x/basalt", "/x/python", ["--host", "0.0.0.0", "--api-key", "123"])
+    assert words[3:] == preset.command("/x/basalt", "/x/python", NETWORK)
 
 
 def test_launch_chdirs_and_executes_literal_argv(preset: LaunchConfig, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,8 +80,7 @@ def test_launch_chdirs_and_executes_literal_argv(preset: LaunchConfig, monkeypat
     monkeypatch.setattr(cli.os, "execv", execute)
     assert cli.main([preset.id]) == 0
     chdir.assert_called_once_with(preset.config.parent)
-    network = ["--host", "0.0.0.0", "--api-key", "123"]
-    execute.assert_called_once_with("/some directory/basalt", preset.command("/some directory/basalt", "/py/python", network))
+    execute.assert_called_once_with("/some directory/basalt", preset.command("/some directory/basalt", "/py/python", NETWORK))
 
 
 def test_missing_pack_is_actionable_and_does_not_exec(
@@ -154,7 +157,9 @@ def test_unknown_preset_is_rejected(preset: LaunchConfig) -> None:
 
 def test_serve_args_default_to_the_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BASALT_API_KEY", raising=False)
-    assert cli.serve_args(None, None, False) == ["--host", "0.0.0.0", "--api-key", "123"]
+    for empty in (None, ""):
+        with pytest.raises(cli.LauncherError, match="needs an API key"):
+            cli.serve_args(None, empty, False)
     monkeypatch.setenv("BASALT_API_KEY", "from-env")
     assert cli.serve_args(None, None, False) == ["--host", "0.0.0.0", "--api-key", "from-env"]
     assert cli.serve_args("192.168.0.179", "given", False) == ["--host", "192.168.0.179", "--api-key", "given"]
@@ -175,14 +180,14 @@ def test_serve_args_default_to_the_network(monkeypatch: pytest.MonkeyPatch) -> N
 @pytest.mark.parametrize(
     "flags, tail",
     [
-        ([], ["--host", "0.0.0.0", "--api-key", "123"]),
-        (["--host", "192.168.0.179"], ["--host", "192.168.0.179", "--api-key", "123"]),
+        ([], NETWORK),
+        (["--host", "192.168.0.179"], ["--host", "192.168.0.179", "--api-key", KEY]),
         (["--api-key", "k e y"], ["--host", "0.0.0.0", "--api-key", "k e y"]),
         (["--local"], []),
-        (["--cors-origin", "*"], ["--host", "0.0.0.0", "--api-key", "123", "--cors-origin", "*"]),
+        (["--cors-origin", "*"], [*NETWORK, "--cors-origin", "*"]),
         (
             ["--cors-origin", "http://a", "--cors-origin", "https://b"],
-            ["--host", "0.0.0.0", "--api-key", "123", "--cors-origin", "http://a", "--cors-origin", "https://b"],
+            [*NETWORK, "--cors-origin", "http://a", "--cors-origin", "https://b"],
         ),
         (["--local", "--cors-origin", "http://localhost:5173"], ["--cors-origin", "http://localhost:5173"]),
     ],
@@ -190,7 +195,6 @@ def test_serve_args_default_to_the_network(monkeypatch: pytest.MonkeyPatch) -> N
 def test_dry_run_passes_the_serve_flags(
     preset: LaunchConfig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flags: list[str], tail: list[str]
 ) -> None:
-    monkeypatch.delenv("BASALT_API_KEY", raising=False)
     monkeypatch.setenv("BASALT_BIN", "/x/basalt")
     monkeypatch.setenv("BASALT_PYTHON", "/x/python")
     assert cli.main([preset.id, "--dry-run", *flags]) == 0
@@ -203,3 +207,29 @@ def test_local_takes_no_network_flags(preset: LaunchConfig, flags: list[str]) ->
     with pytest.raises(SystemExit) as error:
         cli.main([preset.id, *flags])
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize("flags", [[], ["--dry-run"], ["--api-key", ""], ["--host", "0.0.0.0"]])
+def test_network_without_a_key_stops_before_launching(
+    preset: LaunchConfig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    monkeypatch.delenv("BASALT_API_KEY")
+    execute = Mock()
+    monkeypatch.setattr(cli.os, "execv", execute)
+    assert cli.main([preset.id, *flags]) == 1
+    err = capsys.readouterr().err
+    assert "--api-key" in err and "BASALT_API_KEY" in err and "--local" in err
+    execute.assert_not_called()
+
+
+def test_menu_is_not_shown_without_a_key(preset: LaunchConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BASALT_API_KEY")
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", Mock(side_effect=AssertionError("menu shown")))
+    assert cli.main([]) == 1
+
+
+def test_list_and_local_need_no_key(preset: LaunchConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BASALT_API_KEY")
+    assert cli.main(["--list"]) == 0
+    assert cli.main([preset.id, "--local", "--dry-run"]) == 0

@@ -17,24 +17,27 @@ DEFAULT_ENGINE = "~/code/basalt-tq-trellis-v0.2.1/bin/basalt"
 # The Python environment with the server frontend's dependencies.
 DEFAULT_PYTHON = "~/code/basalt/.venv/bin/python"
 # Serve the network by default (clients run on other machines). Basalt wants a key whenever it listens beyond this
-# PC; this one is a placeholder for clients that insist on one, overridable with BASALT_API_KEY or --api-key.
+# PC, so there is no default key: it comes from --api-key or BASALT_API_KEY.
 DEFAULT_HOST = "0.0.0.0"
-DEFAULT_API_KEY = "123"
-
-
-def serve_args(host: str | None, api_key: str | None, local: bool, cors_origins: Sequence[str] = ()) -> list[str]:
-    """The `basalt serve` flags after the config: the listen address and the API key unless `local` (the config's
-    127.0.0.1, no key), then one `--cors-origin` per origin, passed through for Basalt to check."""
-    network = (
-        []
-        if local
-        else ["--host", host or DEFAULT_HOST, "--api-key", api_key or os.environ.get("BASALT_API_KEY") or DEFAULT_API_KEY]
-    )
-    return [*network, *(arg for origin in cors_origins for arg in ("--cors-origin", origin))]
 
 
 class LauncherError(Exception):
     """An actionable launch failure, displayed without a traceback."""
+
+
+def serve_args(host: str | None, api_key: str | None, local: bool, cors_origins: Sequence[str] = ()) -> list[str]:
+    """The `basalt serve` flags after the config: the listen address and the API key (`api_key`, else BASALT_API_KEY;
+    one is required) unless `local` (the config's 127.0.0.1, no key), then one `--cors-origin` per origin, passed
+    through for Basalt to check."""
+    if local:
+        network = []
+    elif key := api_key or os.environ.get("BASALT_API_KEY"):
+        network = ["--host", host or DEFAULT_HOST, "--api-key", key]
+    else:
+        raise LauncherError(
+            "Serving the network needs an API key: pass --api-key KEY or set BASALT_API_KEY, or use --local to serve this PC only."
+        )
+    return [*network, *(arg for origin in cors_origins for arg in ("--cors-origin", origin))]
 
 
 def _resolve(env: str, default: str, what: str) -> str:
@@ -107,9 +110,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--local", action="store_true", help="serve this PC only: keep the config's address (127.0.0.1) and send no API key"
     )
     parser.add_argument("--host", help=f"the address to listen on (default {DEFAULT_HOST}: other machines on the network too)")
-    parser.add_argument(
-        "--api-key", help=f"the key clients must send (default: BASALT_API_KEY, else the placeholder {DEFAULT_API_KEY!r})"
-    )
+    parser.add_argument("--api-key", help="the key clients must send (default: BASALT_API_KEY); required unless --local")
     parser.add_argument(
         "--cors-origin",
         action="append",
@@ -122,11 +123,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.local and (args.host or args.api_key):
         parser.error("--local serves this PC only and takes neither --host nor --api-key")
-    extra = serve_args(args.host, args.api_key, args.local, args.cors_origin)
     if args.list:
         print_configurations(configs)
         return 0
     try:
+        # Before the menu, so a missing key stops the launcher before a preset is chosen.
+        extra = serve_args(args.host, args.api_key, args.local, args.cors_origin)
         config = next(config for config in configs if config.id == args.preset) if args.preset else select_configuration(configs)
         if config is None:
             return 0
