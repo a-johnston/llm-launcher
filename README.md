@@ -1,0 +1,89 @@
+# basalt-launcher
+
+A tiny personal launcher for Basalt, copied from [rstrata-launcher](../rstrata-launcher). Select a preset from a
+numbered menu; the launcher changes to the models directory and replaces its own process with
+`basalt serve --config CONFIG --python PYTHON --host 0.0.0.0 --api-key KEY` using `exec`. It does not stay running as a wrapper, so Ctrl-C, signals
+and the exit status belong to the server.
+
+Python 3.12+, uv, Linux/POSIX. There are no runtime Python dependencies.
+
+## Install and use (fish)
+
+```fish
+cd ~/code/basalt-launcher
+uv tool install --editable .
+basalt-launcher
+```
+
+Without installing: `uv run basalt-launcher`.
+
+Each preset is a Basalt run config (JSON with `server` and `engine` sections) in `~/.local/share/basalt/models/`. The
+port comes from the config (all of these: 8091, OpenAI and Anthropic APIs under `/v1`). Requests must name the model
+as `/v1/models` reports it.
+
+## Network
+
+The launcher serves the network by default, because the clients run on other machines (the laptop's pi connects to
+`http://192.168.0.179:8091/v1`). It adds `--host 0.0.0.0 --api-key KEY` after the config; Basalt's command line wins
+over the config's `127.0.0.1`, and Basalt wants a key whenever it listens beyond this PC (a key cannot be put in a
+config file). Clients send it as `Authorization: Bearer KEY`.
+
+| Flag | Effect |
+| --- | --- |
+| (none) | listen on `0.0.0.0` with the key from `BASALT_API_KEY`, else the placeholder `123` |
+| `--host ADDR` | listen on `ADDR` instead (for example only the LAN address) |
+| `--api-key KEY` | use `KEY` |
+| `--local` | this PC only: the config's `127.0.0.1`, no key |
+
+| ID | Config | Pack |
+| --- | --- | --- |
+| `gyro-coder` | `basalt-gyro-coder-128k.json` | Gyro-Coder TQ2_0, 256 experts |
+| `swift-e3d6s` | `basalt-swift-e3d6s-128k.json` | Swift 1.5 coder-256, EXL3 3 bpw experts / 6 bpw dense, session calibration |
+| `gyro-coder-l` | `basalt-gyro-coder-l-128k.json` | Gyro-Coder-L v1.2 TQ3_0, 256 experts |
+| `coder` | `basalt-coder-128k.json` | GSQ-RCO Coder IQ1_M (wright802's pack) |
+| `gyro-s` | `basalt-gyro-s-128k.json` | Gyro-S TQ1_0, 512 experts |
+| `exl3-166` | `basalt-e166q6k.json` | turboderp EXL3 1.66 bpw, Q6_K dense, 512 experts |
+
+What went into each pack, and how it measured, is in the `MODEL_CARD.md` beside it and in
+`~/.local/share/basalt/models/README.md`. `--list` marks a preset whose config, pack or expert profile is missing.
+
+```fish
+basalt-launcher --list
+basalt-launcher swift-e3d6s --dry-run
+basalt-launcher gyro-coder
+basalt-launcher exl3-166 --local
+```
+
+`--dry-run` prints the command, network flags included, without checking files or the engine. Edit the JSON configs to change engine flags
+(context, KV format, VRAM reserve, profile); the launcher passes them through untouched.
+
+## Engine and Python
+
+- **Engine:** `~/code/basalt-tq-trellis-v0.2.1/bin/basalt`, overridable with `BASALT_BIN`. This is the `exl3` branch
+  build of the fork (see `~/.local/share/basalt/models/ENGINE.md`); stock Basalt v0.2.1 cannot read the trellis
+  (Gyro) or EXL3 expert formats, only the `coder` pack. The binary is whatever was last built in that worktree,
+  whichever branch is checked out now.
+- **Python:** `~/code/basalt/.venv/bin/python`, overridable with `BASALT_PYTHON`: the environment with the server
+  frontend's dependencies.
+
+The launcher does not build, install or update either.
+
+## Customize
+
+Edit `PRESETS` in **`src/basalt_launcher/config.py`**: an ID, the config's file name, a menu title and a one-line
+description. With an editable install, changes apply without reinstalling.
+
+## Development
+
+Same conventions as rstrata-launcher: `src/` layout, hatchling, uv dependency groups, pytest, Ruff, ty, optional prek
+hooks.
+
+```fish
+uv sync --locked
+uv run --locked pytest
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked ty check .
+```
+
+Tests use a fake engine and mock process replacement; they do not load a model or start a server.

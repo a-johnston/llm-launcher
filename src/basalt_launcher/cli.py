@@ -1,0 +1,135 @@
+"""Select a preset, then replace this process with `basalt serve` (no shell or supervisor)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shlex
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from basalt_launcher import __version__
+from basalt_launcher.config import LaunchConfig, configurations
+
+# The engine build with the trellis (Gyro) and EXL3 expert formats; stock Basalt v0.2.1 reads neither.
+DEFAULT_ENGINE = "~/code/basalt-tq-trellis-v0.2.1/bin/basalt"
+# The Python environment with the server frontend's dependencies.
+DEFAULT_PYTHON = "~/code/basalt/.venv/bin/python"
+# Serve the network by default (clients run on other machines). Basalt wants a key whenever it listens beyond this
+# PC; this one is a placeholder for clients that insist on one, overridable with BASALT_API_KEY or --api-key.
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_API_KEY = "123"
+
+
+def serve_args(host: str | None, api_key: str | None, local: bool) -> list[str]:
+    """The `basalt serve` flags after the config: none with `local` (the config's 127.0.0.1, no key), else the
+    listen address and the API key."""
+    if local:
+        return []
+    return ["--host", host or DEFAULT_HOST, "--api-key", api_key or os.environ.get("BASALT_API_KEY") or DEFAULT_API_KEY]
+
+
+class LauncherError(Exception):
+    """An actionable launch failure, displayed without a traceback."""
+
+
+def _resolve(env: str, default: str, what: str) -> str:
+    path = Path(os.environ.get(env) or default).expanduser()
+    if path.is_file() and os.access(path, os.X_OK):
+        return str(path)
+    raise LauncherError(f"Cannot find {what} at {path}. Set {env} to override.")
+
+
+def resolve_executable() -> str:
+    return _resolve("BASALT_BIN", DEFAULT_ENGINE, "the basalt engine")
+
+
+def resolve_python() -> str:
+    return _resolve("BASALT_PYTHON", DEFAULT_PYTHON, "the server's Python")
+
+
+def print_configurations(configs: Sequence[LaunchConfig]) -> None:
+    for index, config in enumerate(configs, start=1):
+        unavailable = " [files missing]" if config.missing_files() else ""
+        print(f"  {index}. {config.title}{unavailable}")
+        print(f"     {config.id}: {config.description}")
+
+
+def select_configuration(configs: Sequence[LaunchConfig]) -> LaunchConfig | None:
+    if not configs:
+        raise LauncherError("No launch configurations are defined.")
+    if not sys.stdin.isatty():
+        raise LauncherError("Interactive selection requires a terminal. Use --list, then pass a preset ID.")
+    print("Basalt launch configurations\n")
+    print_configurations(configs)
+    while True:
+        try:
+            answer = input("\nSelect a number (Enter or q to quit): ").strip()
+        except EOFError:
+            return None
+        if not answer or answer.lower() in {"q", "quit"}:
+            return None
+        try:
+            index = int(answer)
+        except ValueError:
+            index = 0
+        if 1 <= index <= len(configs):
+            return configs[index - 1]
+        print(f"Choose a number from 1 to {len(configs)}, or q to quit.")
+
+
+def launch(config: LaunchConfig, extra: Sequence[str] = ()) -> None:
+    if missing := config.missing_files():
+        paths = "\n".join(f"  {path}" for path in missing)
+        raise LauncherError(f"Files missing for {config.id}:\n{paths}")
+    command = config.command(resolve_executable(), resolve_python(), extra)
+    print(f"Launching {config.title}\n(cd {shlex.quote(str(config.config.parent))} && {shlex.join(command)})", flush=True)
+    sys.stderr.flush()
+    # The config's model path is relative to its directory. Explicit argv preserves spaces and metacharacters; the
+    # PID, terminal and signals belong to the server afterward.
+    os.chdir(config.config.parent)
+    os.execv(command[0], command)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    configs = configurations()
+    parser = argparse.ArgumentParser(description="Select a personal launch preset and exec `basalt serve`.")
+    parser.add_argument(
+        "preset", nargs="?", choices=[config.id for config in configs], help="skip the menu and launch this preset"
+    )
+    parser.add_argument("--list", action="store_true", help="list presets and file availability, then exit")
+    parser.add_argument("--dry-run", action="store_true", help="print the selected command without checking files or launching")
+    parser.add_argument(
+        "--local", action="store_true", help="serve this PC only: keep the config's address (127.0.0.1) and send no API key"
+    )
+    parser.add_argument("--host", help=f"the address to listen on (default {DEFAULT_HOST}: other machines on the network too)")
+    parser.add_argument(
+        "--api-key", help=f"the key clients must send (default: BASALT_API_KEY, else the placeholder {DEFAULT_API_KEY!r})"
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    args = parser.parse_args(argv)
+    if args.local and (args.host or args.api_key):
+        parser.error("--local serves this PC only and takes neither --host nor --api-key")
+    extra = serve_args(args.host, args.api_key, args.local)
+    if args.list:
+        print_configurations(configs)
+        return 0
+    try:
+        config = next(config for config in configs if config.id == args.preset) if args.preset else select_configuration(configs)
+        if config is None:
+            return 0
+        if args.dry_run:
+            engine = os.environ.get("BASALT_BIN") or DEFAULT_ENGINE
+            python = os.environ.get("BASALT_PYTHON") or DEFAULT_PYTHON
+            command = config.command(str(Path(engine).expanduser()), str(Path(python).expanduser()), extra)
+            print(f"cd {shlex.quote(str(config.config.parent))} && {shlex.join(command)}")
+            return 0
+        launch(config, extra)
+        return 0  # execv does not return; useful when launch is replaced in tests.
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
+        return 130
+    except (LauncherError, OSError) as error:
+        print(f"basalt-launcher: {error}", file=sys.stderr)
+        return 1
