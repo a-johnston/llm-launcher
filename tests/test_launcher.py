@@ -14,9 +14,10 @@ NETWORK = ["--host", "0.0.0.0", "--api-key", KEY]
 
 def write_config(folder: Path, model: str = "pack dir/model;literal.basalt", profile: str | None = None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    engine = {"kv": "int8"} | ({"expert-profile": profile} if profile else {})
+    engine = {"prefill": "auto"} | ({"expert-profile": profile} if profile else {})
     path = folder / "run config.json"
-    path.write_text(json.dumps({"server": {"model": model, "port": 8091}, "engine": engine}))
+    data = {"version": 2, "models": [{"model": model, "kv": "int8"}], "engine": engine, "server": {"port": 8091}}
+    path.write_text(json.dumps(data))
     return path
 
 
@@ -48,6 +49,20 @@ def test_required_files_follow_the_config(tmp_path: Path) -> None:
     assert config.missing_files() == (tmp_path / "m.basalt", Path("/abs/profile.prof"))
     broken = LaunchConfig("b", "B", "", tmp_path / "missing.json")
     assert broken.missing_files() == (tmp_path / "missing.json",)
+
+
+def test_required_files_cover_every_model_entry(tmp_path: Path) -> None:
+    path = tmp_path / "two.json"
+    entries = [{"model": "a.basalt"}, {"model": "b.basalt", "expert-profile": "b.prof"}]
+    path.write_text(json.dumps({"version": 2, "models": entries, "engine": {"expert-profile": "/shared.prof"}}))
+    config = LaunchConfig("t", "T", "", path)
+    assert config.required_files() == (
+        path,
+        tmp_path / "a.basalt",
+        tmp_path / "b.basalt",
+        tmp_path / "b.prof",
+        Path("/shared.prof"),
+    )
 
 
 def test_list_does_not_launch(preset: LaunchConfig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

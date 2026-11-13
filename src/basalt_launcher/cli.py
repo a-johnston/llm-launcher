@@ -12,8 +12,8 @@ from pathlib import Path
 from basalt_launcher import __version__
 from basalt_launcher.config import LaunchConfig, configurations
 
-# The engine build with the trellis (Gyro) and EXL3 expert formats; stock Basalt v0.2.1 reads neither.
-DEFAULT_ENGINE = "~/code/basalt-tq-trellis-v0.2.1/bin/basalt"
+# The engine build with the trellis (Gyro) and EXL3 expert formats (the fork's `exl3` branch); stock Basalt reads neither.
+DEFAULT_ENGINE = "~/code/basalt/bin/basalt"
 # The Python environment with the server frontend's dependencies.
 DEFAULT_PYTHON = "~/code/basalt/.venv/bin/python"
 # Serve the network by default (clients run on other machines). Basalt wants a key whenever it listens beyond this

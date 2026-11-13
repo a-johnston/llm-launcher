@@ -18,17 +18,19 @@ class LaunchConfig:
         return [executable, "serve", "--config", str(self.config), "--python", python, *serve_args]
 
     def required_files(self) -> tuple[Path, ...]:
-        """The config itself, plus the model pack and expert profile it names. Relative paths are taken from the
-        config's directory, which is where the launcher starts the server."""
+        """The config itself, plus the model packs and expert profiles it names: a v2 config's `models` entries, and
+        a profile set per entry or shared in `engine`. Relative paths are taken from the config's directory, which is
+        where the launcher starts the server."""
         files = [self.config]
         try:
             data = json.loads(self.config.read_text())
         except (OSError, ValueError):
             return tuple(files)
-        if model := (data.get("server") or {}).get("model"):
-            files.append(self.config.parent / model)
-        if profile := (data.get("engine") or {}).get("expert-profile"):
-            files.append(self.config.parent / profile)
+        entries = [entry for entry in data.get("models") or () if isinstance(entry, dict)]
+        files += [self.config.parent / model for entry in entries if (model := entry.get("model"))]
+        for section in (*entries, data.get("engine") or {}):
+            if profile := section.get("expert-profile"):
+                files.append(self.config.parent / profile)
         return tuple(files)
 
     def missing_files(self) -> tuple[Path, ...]:

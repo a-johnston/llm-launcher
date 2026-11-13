@@ -17,7 +17,8 @@ basalt-launcher
 
 Without installing: `uv run basalt-launcher`.
 
-Each preset is a Basalt run config (JSON with `server` and `engine` sections) in `~/.local/share/basalt/models/`. The
+Each preset is a Basalt v2 run config (JSON with a `models` entry plus `engine` and `server` sections; Basalt 0.3
+refuses the older single-model shape) in `~/.local/share/basalt/models/`. The
 port comes from the config (all of these: 8091, OpenAI and Anthropic APIs under `/v1`). Requests must name the model
 as `/v1/models` reports it.
 
@@ -68,10 +69,9 @@ unless `--local`, and prints it. Edit the JSON configs to change engine flags
 
 ## Engine and Python
 
-- **Engine:** `~/code/basalt-tq-trellis-v0.2.1/bin/basalt`, overridable with `BASALT_BIN`. This is the `exl3` branch
-  build of the fork (see `~/.local/share/basalt/models/ENGINE.md`); stock Basalt v0.2.1 cannot read the trellis
-  (Gyro) or EXL3 expert formats, only the `coder` pack. The binary is whatever was last built in that worktree,
-  whichever branch is checked out now.
+- **Engine:** `~/code/basalt/bin/basalt`, overridable with `BASALT_BIN`. This is the `exl3` branch build of the fork
+  (see `~/.local/share/basalt/models/ENGINE.md`); stock Basalt cannot read the trellis (Gyro) or EXL3 expert formats,
+  only the `coder` pack. The binary is whatever was last built in that checkout, whichever branch is checked out now.
 - **Python:** `~/code/basalt/.venv/bin/python`, overridable with `BASALT_PYTHON`: the environment with the server
   frontend's dependencies.
 
