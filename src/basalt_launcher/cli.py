@@ -55,11 +55,22 @@ def resolve_python() -> str:
     return _resolve("BASALT_PYTHON", DEFAULT_PYTHON, "the server's Python")
 
 
+def highlight(text: str) -> str:
+    """Bold cyan on a terminal, so a preset ID stands out from its description; plain when piped or with NO_COLOR."""
+    if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb" or not sys.stdout.isatty():
+        return text
+    return f"\033[1;36m{text}\033[0m"
+
+
 def print_configurations(configs: Sequence[LaunchConfig]) -> None:
     for index, config in enumerate(configs, start=1):
+        label = f"{index}: "
+        indent = " " * len(label)
         unavailable = " [files missing]" if config.missing_files() else ""
-        print(f"  {index}. {config.title}{unavailable}")
-        print(f"     {config.id}: {config.description}")
+        print(f"{label}{highlight(config.id)} :: {config.title}{unavailable}")
+        print(f"{indent}{config.description}")
+        if config.note:
+            print(f"{indent}Note: {config.note}")
 
 
 def select_configuration(configs: Sequence[LaunchConfig]) -> LaunchConfig | None:

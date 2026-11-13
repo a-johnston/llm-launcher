@@ -35,7 +35,7 @@ def preset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LaunchConfig:
 
 def test_presets_use_home_and_name_their_configs(tmp_path: Path) -> None:
     configs = configurations(tmp_path)
-    assert [c.id for c in configs] == [p[0] for p in PRESETS]
+    assert [c.id for c in configs] == sorted(p[0] for p in PRESETS)
     assert len({c.id for c in configs}) == len(configs)
     for config in configs:
         assert config.config.is_relative_to(tmp_path / ".local/share/basalt/models")
@@ -72,6 +72,31 @@ def test_list_does_not_launch(preset: LaunchConfig, monkeypatch: pytest.MonkeyPa
     out = capsys.readouterr().out
     assert preset.id in out and "files missing" not in out
     execute.assert_not_called()
+
+
+def test_list_layout_and_highlighted_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configs = (
+        LaunchConfig("first", "First 128K", "14.9 GiB, 140-160 tok/s", tmp_path / "missing.json", note="Watch it"),
+        LaunchConfig("second", "Second 128K", "22.6 GiB, 100-150 tok/s", tmp_path / "missing.json"),
+    )
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    cli.print_configurations(configs)
+    assert capsys.readouterr().out.splitlines() == [
+        "1: first :: First 128K [files missing]",
+        "   14.9 GiB, 140-160 tok/s",
+        "   Note: Watch it",
+        "2: second :: Second 128K [files missing]",
+        "   22.6 GiB, 100-150 tok/s",
+    ]
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
+    cli.print_configurations(configs[:1])
+    assert capsys.readouterr().out.startswith("1: \033[1;36mfirst\033[0m :: First 128K")
+    monkeypatch.setenv("NO_COLOR", "1")
+    cli.print_configurations(configs[:1])
+    assert capsys.readouterr().out.startswith("1: first :: ")
 
 
 def test_dry_run_needs_neither_files_nor_engine(

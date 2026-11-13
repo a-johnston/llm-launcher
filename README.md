@@ -45,15 +45,20 @@ Quote `'*'` in fish, which otherwise treats it as a glob.
 
 | ID | Config | Pack |
 | --- | --- | --- |
-| `gyro-coder` | `basalt-gyro-coder-128k.json` | Gyro-Coder TQ2_0, 256 experts |
-| `swift-e3d6s` | `basalt-swift-e3d6s-128k.json` | Swift 1.5 coder-256, EXL3 3 bpw experts / 6 bpw dense, session calibration |
-| `gyro-coder-l` | `basalt-gyro-coder-l-128k.json` | Gyro-Coder-L v1.2 TQ3_0, 256 experts |
 | `coder` | `basalt-coder-128k.json` | GSQ-RCO Coder IQ1_M (wright802's pack) |
-| `gyro-s` | `basalt-gyro-s-128k.json` | Gyro-S TQ1_0, 512 experts |
 | `exl3-166` | `basalt-e166q6k.json` | turboderp EXL3 1.66 bpw, Q6_K dense, 512 experts |
+| `gyro-coder` | `basalt-gyro-coder-128k.json` | Gyro-Coder TQ2_0, 256 experts |
+| `gyro-coder-l` | `basalt-gyro-coder-l-128k.json` | Gyro-Coder-L v1.2 TQ3_0, 256 experts |
+| `gyro-s` | `basalt-gyro-s-128k.json` | Gyro-S TQ1_0, 512 experts |
+| `swift-e3d6s` | `basalt-swift-e3d6s-128k.json` | Swift 1.5 coder-256, EXL3 3 bpw experts / 6 bpw dense, session calibration |
 
 What went into each pack, and how it measured, is in the `MODEL_CARD.md` beside it and in
-`~/.local/share/basalt/models/README.md`. `--list` marks a preset whose config, pack or expert profile is missing.
+`~/.local/share/basalt/models/README.md`. `--list` (and the menu) shows each preset as `N: ID :: title`, then its
+experts' size and decode speed, then a note if it has one. The ID is highlighted on a terminal (`NO_COLOR` turns that
+off). It also marks a preset whose config, pack or expert profile is missing. The speed range runs from the slowest
+to the fastest of 1K, 4K, 32K and 72K contexts (2026-11-13: each preset's own config, C++ source as context, then
+640 tokens of Python with thinking off at temperature 0.7 and end-of-turn banned, mean of 4 runs per depth). Compare
+these numbers with each other only, not with the depth bench in the models README.
 
 ```fish
 basalt-launcher --list
@@ -79,8 +84,8 @@ The launcher does not build, install or update either.
 
 ## Customize
 
-Edit `PRESETS` in **`src/basalt_launcher/config.py`**: an ID, the config's file name, a menu title and a one-line
-description. With an editable install, changes apply without reinstalling.
+Edit `PRESETS` in **`src/basalt_launcher/config.py`**: an ID, the config's file name, a title, the size and speed
+line, and a note (`""` for none). With an editable install, changes apply without reinstalling.
 
 ## Development
 
