@@ -4,7 +4,8 @@ Measured November 17, 2026 on one RTX 5080 (16 GB), headless. This card covers t
 
 | Workload | Start here | Evidence and limits |
 |---|---|---|
-| Everyday text and coding, one long session | **`llm-launcher ai3-128k`**: resident Turbo6 K/V, MTP-3 | After the [RTX 5080 tuning](#rtx-5080-tuning-november-17-evening): 61 s cold prefill and about 100 decode tok/s after a 127K prompt, 1,027 MiB minimum reported free. Small PPL change at 16K; retrieval near the context limit is unverified. |
+| Everyday text and coding, one long session | **`llm-launcher ai3-128k`**: resident Turbo6 K/V, MTP-4 | After the [RTX 5080 tuning](#rtx-5080-tuning-november-17-evening): 61 s cold prefill and about 100 decode tok/s after a 127K prompt, 1,027 MiB minimum reported free (MTP-3; MTP-4 is [within 2% on prose and 9-20% faster on code](#drafters-on-prose-and-code)). Small PPL change at 16K; retrieval near the context limit is unverified. |
+| Edit-heavy coding, one long session | **`llm-launcher ai3-128k-dflash`**: DFlash2 block drafter instead of MTP | 10-25% faster than MTP-4 on code edits and generation; slower on prose turns that quote context more than 2K tokens back. 113 MiB minimum free at 128K; a 4-turn soak to 125K did not crash. |
 | Short concurrent text requests | **AI3 at two slots; AI2 at four** | Best respective settings on a burst of eight short coding tasks. AI2 ran at eight slots; AI3 did not fit at eight with the tested Q8/MTP configuration. This does not qualify two long sessions. |
 | More VRAM margin at 128K | **AI2, resident Q8 K/V** | 92.2 decode tok/s after a full 128K prompt with about 1.9 GiB free. AI2 has more distribution drift from stock BF16 than AI3; the coding pilot cannot rank their quality reliably. |
 | Near-256K, one session | **AI2 with `--tiered-tq`** | A 261,120-token prompt and 384-token answer fit without streaming. Decode was 55.1 tok/s, but the cold prefill took 12m 28s. Not a good daily default. |
@@ -136,6 +137,38 @@ The `ai3-128k` preset now sets `GGML_CUDA_AI23_MMVR_CFG=4x8` and `-b 2048 -ub 10
 | MTP-4 on Turbo6 | 128.5 -> 138.3 decode | 87.7 -> 128.1 | 39.9 -> 99.2 | The baseline fell to a full-cache f16 conversion at verify width 5. 968 Turbo6 FA cases pass. MTP-4 does not beat MTP-3 on this prose (101.3 at 127K): the fourth draft is rarely kept. Try it on code. |
 
 The intermittent 71.8 tok/s plain decode at `-ub 1024` appeared only when llama-bench built a second context in one process; the server builds one.
+
+### Drafters on prose and code
+
+Three greedy workloads per session: the prose request above; **code gen**, a C++ source context (llamAmpere `src/*.cpp`) and a request for a new Python module with tests (512 tokens); **code edit**, the same context plus a 7,000-character file to reprint with a comment above each function (512 tokens). DFlash2 is [z-lab's Q4_K_M GGUF](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2-GGUF) (1.05 GiB, trained on stock Qwen3.8-27B, block 8, `--spec-draft-n-max 7`). Decode tok/s:
+
+| Workload @ depth | MTP-3 | MTP-4 | MTP-5 | MTP adaptive 3-5 | DFlash2 |
+|---|---:|---:|---:|---:|---:|
+| prose @ 4K | 129.9 | 129.0 | | | 138.7 |
+| code gen @ 4K | 202.0 | 214.6 | | | **285.9** |
+| code edit @ 4K | 209.3 | 242.8 | | | **295.3** |
+| prose @ 28K | 127.5 | 130.0 | | | 125.0 |
+| code gen @ 28K | 172.2 | 192.9 | | | **221.8** |
+| code edit @ 28K | 190.4 | 222.9 | | | **262.7** |
+| prose @ 88K | 110.9 | 113.2 | 101.0 | 109.8 | 114.2 |
+| code gen @ 88K | 140.1 | 153.3 | 141.8 | 147.5 | **169.3** |
+| code edit @ 88K | 155.9 | 186.9 | 190.5 | 184.9 | **227.2** |
+
+4K/28K rows: `-c 32768`, two alternated rounds each, within 0.6 tok/s. 88K rows: one session each; MTP at the 128K preset, DFlash2 at `-c 98304 -ub 1024`. MTP-3 keeps 85-89% of its code drafts, so depth limits it. Code-edit output hashes matched across MTP-3, MTP-4 and DFlash2. A DFlash2 confidence cutoff (`--spec-draft-p-min` 0.3 / 0.6) lowered prose speed and helped code only at 0.6.
+
+**Memory.** DFlash2 adds about 1.3 GiB (weights 1,080 MiB; its K/V is a 2,048-position ring from the GGUF's sliding window). At 128K it fits only with `-ub 512` (peak 15,788 MiB, 113 MiB free); `-ub 1024` ran out of memory mid-request. Keep `--spec-draft-ubatch 64`: it also sizes the DFlash context's compute buffer (549 MiB at the default, which fails at 128K). Repeated `--spec-*` flags now accumulate as drafter lists, so a DFlash preset must not also carry `--spec-type draft-mtp`.
+
+**Multi-turn soak** (`soak.py`, `cache_prompt` on): turn 1 is a code edit at 100K; turns 2-4 append the reply, 6-8K more source and "explain the error handling, then revise the longest function", growing to 125K. Both drafters stayed up and reused the cached prefix every turn.
+
+| Turn | MTP-4, `-ub 1024` | DFlash2, `-ub 512` | DFlash2 with an 8,192 window |
+|---|---:|---:|---:|
+| 1, code edit (100K cold prefill) | 188.3 (42.3 s) | **235.9** (50.0 s) | 241.8 |
+| 2, explain + revise | 157.8 | 154.1 | 114.6 |
+| 3 | 180.3 | 162.4 | 143.2 |
+| 4 | 183.6 | 148.8 | (different text) |
+| Minimum free | 877 MiB | 113 MiB | 67 MiB |
+
+The explanation turns quote code from up to 8K tokens back; the DFlash2 drafter sees only its last 2,048 positions and kept 46-51% of drafts against MTP-4's 74-91%. Widening the window in the GGUF made those turns slower: the drafter does not generalize past its training window.
 
 ## Local evidence
 

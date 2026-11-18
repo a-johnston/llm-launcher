@@ -88,8 +88,8 @@ values.config = "basalt-swift-e3d6s-128k.json"
 [presets.ai3-128k]
 backend = "llamampere"
 title = "Swift AI3 128K text"
-description = "RTX 5080, Turbo6/Turbo6, MTP-3, one slot; OpenAI/Anthropic :8080"
-note = "~100 tok/s decode, 61 s cold prefill at 127K (2026-11-17 tuning); chat-bridge generic profile"
+description = "RTX 5080, Turbo6/Turbo6, MTP-4, one slot; OpenAI/Anthropic :8080"
+note = "61 s cold prefill at 127K; MTP-4: +9-20% code, prose within 2% of MTP-3 (2026-11-17); chat-bridge generic profile"
 values.model = "models/ai3/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf"
 requires = ["$model"]
 # AI+ decode launch shape 4x8: +1.7-2.7% decode on the RTX 5080 over the sm_86 default 4x6
@@ -100,7 +100,28 @@ args = [
     "-fa", "on", "-ctk", "turbo6", "-ctv", "turbo6", "--kv-gpu-tokens", "0",
     "--override-tensor", "token_embd.weight=CPU", "--no-context-shift", "--cache-ram", "0", "--no-cache-disk",
     "--cache-prompt", "--reasoning", "off", "--no-spec-mb-mtp", "--spec-type", "draft-mtp",
-    "--spec-draft-n-max", "3", "--spec-draft-p-min", "0", "--spec-draft-ubatch", "64",
+    "--spec-draft-n-max", "4", "--spec-draft-p-min", "0", "--spec-draft-ubatch", "64",
+]
+
+# DFlash2 block drafter (z-lab, trained on stock Qwen3.8-27B; 2048-token draft window) in place of MTP.
+# The drafter weights need -ub 512 at 128K: 113 MiB minimum free in a 4-turn 100K->125K soak, no crash.
+[presets.ai3-128k-dflash]
+backend = "llamampere"
+title = "Swift AI3 128K text, DFlash2 drafter"
+description = "RTX 5080, Turbo6/Turbo6, DFlash2 block 8, one slot; OpenAI/Anthropic :8080"
+note = "Code edits/generation +10-25% over MTP-4; slower on prose that quotes context >2K tokens back"
+values.model = "models/ai3/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf"
+values.drafter = "models/dflash2/Qwen3.8-27B-DFlash2-Q4_K_M.gguf"
+requires = ["$model", "$drafter"]
+env.GGML_CUDA_AI23_MMVR_CFG = "4x8"
+args = [
+    "-m", "$model", "--port", "8080", "--alias", "swift-ai3", "--no-webui",
+    "-c", "131072", "--parallel", "1", "--fit", "off", "-ngl", "99", "-b", "2048", "-ub", "512",
+    "-fa", "on", "-ctk", "turbo6", "-ctv", "turbo6", "--kv-gpu-tokens", "0",
+    "--override-tensor", "token_embd.weight=CPU", "--no-context-shift", "--cache-ram", "0", "--no-cache-disk",
+    "--cache-prompt", "--reasoning", "off", "--no-spec-mb-mtp", "--spec-type", "draft-dflash", "-md", "$drafter", "-ngld", "99",
+    # the draft ubatch also sizes the DFlash context's compute buffer (549 MiB at the 2048 default: OOM at 128K)
+    "--spec-draft-n-max", "7", "--spec-draft-p-min", "0", "--spec-draft-ubatch", "64",
 ]
 
 [presets.ninfer-128k]
