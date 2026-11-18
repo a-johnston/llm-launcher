@@ -4,7 +4,7 @@ Measured November 17, 2026 on one RTX 5080 (16 GB), headless. This card covers t
 
 | Workload | Start here | Evidence and limits |
 |---|---|---|
-| Everyday text and coding, one long session | **`llm-launcher ai3-128k`**: resident Turbo6 K/V, MTP-3 | 99.1 decode tok/s after a 127K prompt, 1,345 MiB minimum reported free. Small PPL change at 16K; retrieval near the context limit is unverified. |
+| Everyday text and coding, one long session | **`llm-launcher ai3-128k`**: resident Turbo6 K/V, MTP-3 | After the [RTX 5080 tuning](#rtx-5080-tuning-november-17-evening): 61 s cold prefill and about 100 decode tok/s after a 127K prompt, 1,027 MiB minimum reported free. Small PPL change at 16K; retrieval near the context limit is unverified. |
 | Short concurrent text requests | **AI3 at two slots; AI2 at four** | Best respective settings on a burst of eight short coding tasks. AI2 ran at eight slots; AI3 did not fit at eight with the tested Q8/MTP configuration. This does not qualify two long sessions. |
 | More VRAM margin at 128K | **AI2, resident Q8 K/V** | 92.2 decode tok/s after a full 128K prompt with about 1.9 GiB free. AI2 has more distribution drift from stock BF16 than AI3; the coding pilot cannot rank their quality reliably. |
 | Near-256K, one session | **AI2 with `--tiered-tq`** | A 261,120-token prompt and 384-token answer fit without streaming. Decode was 55.1 tok/s, but the cold prefill took 12m 28s. Not a good daily default. |
@@ -124,6 +124,21 @@ In a separate two-slot **16K-per-slot** synthetic pilot, each of two trials pair
 - **Media:** neither ATX repo supplies a vision `mmproj`; the downloaded AI3 LSA file is for sparse attention, not vision. The stock [Qwen3.8-27B F16 projector](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/blob/main/mmproj-F16.gguf) is a candidate, not a verified Swift match. Check image/video, projector memory, and MTP interaction before adding a preset. Do not advertise audio for these checkpoints.
 - **Worker and tuning:** a 128K main slot plus an 8K worker is a possible asymmetric `--slot-ctx` configuration, not a measured preset. An 8K Turbo6 worker adds roughly 208 MiB of raw KV including the draft layer, before state/workspace. Only test it when there is a real workload, e.g. whether a compaction request fits and stays responsive under long prefill. For long-context decode tuning, measure target attention/verification before retuning the ATX weight kernels; for a 256K daily profile, address the cold-prefill cliff and qualify long-context retrieval first.
 
+## RTX 5080 tuning (November 17, evening)
+
+The `ai3-128k` preset now sets `GGML_CUDA_AI23_MMVR_CFG=4x8` and `-b 2048 -ub 1024`. The llamAmpere build behind it is local branch `rtx5080-tuning` (uncommitted): a fused SwiGLU into the AI+ down projection's activation quantize (`GGML_CUDA_AI4_SWIGLU_FUSE=0` turns it off) and the Turbo6 verify widths 5-8 enabled on sm_120. Same preset, prompt construction and 384 greedy tokens as the table above; every A/B alternated sessions, two per arm unless noted.
+
+| Change | 4K | 32K | 127K | Evidence and limits |
+|---|---:|---:|---:|---|
+| `4x8` AI+ decode launch (env only) | +2.7% decode | +2.5% | +1.7% | Output hashes identical in each pair. Prefill unchanged. The 4x6 default is the sm_86 choice. |
+| Fused SwiGLU (llama-bench, pp4096) | +1.9% prefill at `-ub 256`, +3.2% at `-ub 1024` | | | Perplexity identical per chunk (6 x 2048, Turbo6); 18 new and 249 existing AI+ `test-backend-ops` cases pass. Decode +0.4%. |
+| `-ub 1024 -b 2048` (was 256 / 1792) | 1.56 -> 1.20 s prefill | 14.44 -> 10.67 s | 87.3 -> **61.1 s** | One session each. Peak used 14,874 MiB, minimum free 1,027 MiB (1,345 at 256). Plain decode identical in fresh processes (74.4 tok/s); server decode moved -3% to -6% because the prompt rounding changed the greedy text and acceptance. `-ub 512`: 74.3 s at 127K, 1,233 MiB free. |
+| MTP-4 on Turbo6 | 128.5 -> 138.3 decode | 87.7 -> 128.1 | 39.9 -> 99.2 | The baseline fell to a full-cache f16 conversion at verify width 5. 968 Turbo6 FA cases pass. MTP-4 does not beat MTP-3 on this prose (101.3 at 127K): the fourth draft is rarely kept. Try it on code. |
+
+The intermittent 71.8 tok/s plain decode at `-ub 1024` appeared only when llama-bench built a second context in one process; the server builds one.
+
 ## Local evidence
+
+Tuning runs: llamAmpere branch `rtx5080-tuning`; harness (`preset_ab.py`, reads this launcher's preset), results and op profiles in `~/code/llamAmpere/build-rtx5080/5080-run/tuning-1117/`.
 
 llamAmpere `16880d756`, CUDA 13.4.92, `120a-real`, UI build disabled; NInfer-5080 `2c3510cd`, local `groupwise-int-5080` artifact. Benchmarks used GPU weights with host-mapped token embeddings. Run directory on this machine: `~/code/llamAmpere/build-rtx5080/5080-run/`. Useful files: `kld-full-*.log` and `kld_ninfer.cpp` (common reference), `kv-ppl/` (matched KV scoring), `ai3-context-decode/`, `ai3-context-fit/`, `ai2-context-decode/` (timing, arguments, and memory), `coding/` (graded outputs and timings), `pilot.py` and the `*-c1.json`/`*-c2.json` pilot results, and `launcher-smoke/` (bridge). Model files, corpora, and raw run output are not copied into this repository.

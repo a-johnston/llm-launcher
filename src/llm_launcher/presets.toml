@@ -89,12 +89,14 @@ values.config = "basalt-swift-e3d6s-128k.json"
 backend = "llamampere"
 title = "Swift AI3 128K text"
 description = "RTX 5080, Turbo6/Turbo6, MTP-3, one slot; OpenAI/Anthropic :8080"
-note = "99 tok/s at 127K in the single-slot decode test; chat-bridge generic profile"
+note = "~100 tok/s decode, 61 s cold prefill at 127K (2026-11-17 tuning); chat-bridge generic profile"
 values.model = "models/ai3/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf"
 requires = ["$model"]
+# AI+ decode launch shape 4x8: +1.7-2.7% decode on the RTX 5080 over the sm_86 default 4x6
+env.GGML_CUDA_AI23_MMVR_CFG = "4x8"
 args = [
     "-m", "$model", "--port", "8080", "--alias", "swift-ai3", "--no-webui",
-    "-c", "131072", "--parallel", "1", "--fit", "off", "-ngl", "99", "-b", "1792", "-ub", "256",
+    "-c", "131072", "--parallel", "1", "--fit", "off", "-ngl", "99", "-b", "2048", "-ub", "1024",
     "-fa", "on", "-ctk", "turbo6", "-ctv", "turbo6", "--kv-gpu-tokens", "0",
     "--override-tensor", "token_embd.weight=CPU", "--no-context-shift", "--cache-ram", "0", "--no-cache-disk",
     "--cache-prompt", "--reasoning", "off", "--no-spec-mb-mtp", "--spec-type", "draft-mtp",
