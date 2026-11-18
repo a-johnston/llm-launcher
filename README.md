@@ -15,13 +15,14 @@ Leave out the preset ID for the numbered menu. To install the new command, use `
 
 | Presets | Native backend and configuration |
 | --- | --- |
-| `ai3-128k` | llamAmpere RTX 5080 build, Swift AI3 GGUF, Turbo6 K/V, MTP-3, 128K and one slot, text only. Port **8080**, served model ID **`swift-ai3`**. |
+| `ai3-128k` | llamAmpere RTX 5080 build (branch `rtx5080-tuning`), Swift AI3 GGUF, Turbo6 K/V, MTP-4, `-ub 1024`, 128K and one slot, text only. Port **8080**, served model ID **`swift-ai3`**. |
+| `ai3-128k-dflash` | As `ai3-128k`, with the DFlash2 block drafter (`models/dflash2/Qwen3.8-27B-DFlash2-Q2_K_S-MIX.gguf`) in place of MTP: faster on code edits and generation, slower on prose that quotes far context. Same port and model ID. |
 | `ninfer-128k` | `ninfer-5080/host.sh` settings: Qwen3.8-27B `.ninfer`, Q4 KV, 128K and one slot, MTP-3, Vision enabled. Port **8091**, model ID **`qwen3.8-27b`**. No key is embedded. |
 | `coder`, `exl3-166`, `gyro-coder`, `gyro-coder-l`, `gyro-s`, `swift-e3d6s` | Basalt, unchanged run configs under `~/.local/share/basalt/models/`. Port **8091** with the included machine's configs; use the model ID returned by `/v1/models`. |
 
 The list includes each backend and marks missing model/config files. Launcher commands pass native arguments without shell interpretation. Basalt still reads its own JSON; its relative model and profile paths are evaluated from the models directory. Its binary (`BASALT_BIN`) and server Python (`BASALT_PYTHON`) default to paths in `~/code/basalt`, using the local `exl3` build for the EXL3 and Gyro packs. Override the other binaries with `LLAMAMPERE_BIN` or `NINFER_BIN`. The launcher does not build, install, or download models or engines. Stop one server before switching presets on the same GPU.
 
-Menu timings are workload-specific, not a cross-backend ranking. Basalt's ranges were measured on 2026-11-13 at 1K, 4K, 32K, and 72K prompt depths (C++ context, 640 generated code tokens, four runs each). AI3's menu number is the 127K single-slot text result, with prompt reuse disabled for measurement. The launch preset allows reuse so chat turns can keep their common prompt prefix.
+Menu timings are workload-specific, not a cross-backend ranking. Basalt's ranges were measured on 2026-11-13 at 1K, 4K, 32K, and 72K prompt depths (C++ context, 640 generated code tokens, four runs each). The AI3 notes summarize the 2026-11-17 RTX 5080 tuning runs (single slot, greedy, prompt reuse disabled except in the multi-turn soak); see the [investigation](docs/investigations/qwen38-27b-swift-atx-rtx5080.md#rtx-5080-tuning-november-17-evening). The launch presets allow reuse so chat turns can keep their common prompt prefix.
 
 ## Model and backend investigations
 

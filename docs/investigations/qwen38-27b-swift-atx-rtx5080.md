@@ -4,7 +4,7 @@ Measured November 17, 2026 on one RTX 5080 (16 GB), headless. This card covers t
 
 | Workload | Start here | Evidence and limits |
 |---|---|---|
-| Everyday text and coding, one long session | **`llm-launcher ai3-128k`**: resident Turbo6 K/V, MTP-4 | After the [RTX 5080 tuning](#rtx-5080-tuning-november-17-evening): 61 s cold prefill and about 100 decode tok/s after a 127K prompt, 1,027 MiB minimum reported free (MTP-3; MTP-4 is [within 2% on prose and 9-20% faster on code](#drafters-on-prose-and-code)). Small PPL change at 16K; retrieval near the context limit is unverified. |
+| Everyday text and coding, one long session | **`llm-launcher ai3-128k`**: resident Turbo6 K/V, MTP-4 | After the [RTX 5080 tuning](#rtx-5080-tuning-november-17-evening): 61 s cold prefill after a 127K prompt; about 99 decode tok/s on prose there, and MTP-4 is [9-20% faster than MTP-3 on code](#drafters-on-prose-and-code). 877 MiB minimum free in a 4-turn soak to 125K. Small PPL change at 16K; retrieval near the context limit is unverified. |
 | Edit-heavy coding, one long session | **`llm-launcher ai3-128k-dflash`**: DFlash2 block drafter (HermiHg Q2_K_S-MIX) instead of MTP | 10-25% faster than MTP-4 on code edits and generation; slower on prose turns that quote context more than 2K tokens back. 403 MiB minimum free at 128K with `-ub 1024`; a 4-turn soak to 125K did not crash. [Drafter variants](#dflash2-drafter-variants). |
 | Short concurrent text requests | **AI3 at two slots; AI2 at four** | Best respective settings on a burst of eight short coding tasks. AI2 ran at eight slots; AI3 did not fit at eight with the tested Q8/MTP configuration. This does not qualify two long sessions. |
 | More VRAM margin at 128K | **AI2, resident Q8 K/V** | 92.2 decode tok/s after a full 128K prompt with about 1.9 GiB free. AI2 has more distribution drift from stock BF16 than AI3; the coding pilot cannot rank their quality reliably. |
@@ -127,14 +127,14 @@ In a separate two-slot **16K-per-slot** synthetic pilot, each of two trials pair
 
 ## RTX 5080 tuning (November 17, evening)
 
-The `ai3-128k` preset now sets `GGML_CUDA_AI23_MMVR_CFG=4x8` and `-b 2048 -ub 1024`. The llamAmpere build behind it is local branch `rtx5080-tuning` (uncommitted): a fused SwiGLU into the AI+ down projection's activation quantize (`GGML_CUDA_AI4_SWIGLU_FUSE=0` turns it off) and the Turbo6 verify widths 5-8 enabled on sm_120. Same preset, prompt construction and 384 greedy tokens as the table above; every A/B alternated sessions, two per arm unless noted.
+The `ai3-128k` preset now sets `GGML_CUDA_AI23_MMVR_CFG=4x8`, `-b 2048 -ub 1024` and MTP-4. The llamAmpere build behind it is local branch `rtx5080-tuning` (commits `6b56c310b`, `3427c414f`; not pushed): a fused SwiGLU into the AI+ down projection's activation quantize (`GGML_CUDA_AI4_SWIGLU_FUSE=0` turns it off) and the Turbo6 verify widths 5-8 enabled on sm_120. Same preset, prompt construction and 384 greedy tokens as the table above; every A/B alternated sessions, two per arm unless noted.
 
 | Change | 4K | 32K | 127K | Evidence and limits |
 |---|---:|---:|---:|---|
 | `4x8` AI+ decode launch (env only) | +2.7% decode | +2.5% | +1.7% | Output hashes identical in each pair. Prefill unchanged. The 4x6 default is the sm_86 choice. |
 | Fused SwiGLU (llama-bench, pp4096) | +1.9% prefill at `-ub 256`, +3.2% at `-ub 1024` | | | Perplexity identical per chunk (6 x 2048, Turbo6); 18 new and 249 existing AI+ `test-backend-ops` cases pass. Decode +0.4%. |
 | `-ub 1024 -b 2048` (was 256 / 1792) | 1.56 -> 1.20 s prefill | 14.44 -> 10.67 s | 87.3 -> **61.1 s** | One session each. Peak used 14,874 MiB, minimum free 1,027 MiB (1,345 at 256). Plain decode identical in fresh processes (74.4 tok/s); server decode moved -3% to -6% because the prompt rounding changed the greedy text and acceptance. `-ub 512`: 74.3 s at 127K, 1,233 MiB free. |
-| MTP-4 on Turbo6 | 128.5 -> 138.3 decode | 87.7 -> 128.1 | 39.9 -> 99.2 | The baseline fell to a full-cache f16 conversion at verify width 5. 968 Turbo6 FA cases pass. MTP-4 does not beat MTP-3 on this prose (101.3 at 127K): the fourth draft is rarely kept. Try it on code. |
+| MTP-4 on Turbo6 | 128.5 -> 138.3 decode | 87.7 -> 128.1 | 39.9 -> 99.2 | The baseline fell to a full-cache f16 conversion at verify width 5. 968 Turbo6 FA cases pass. On this prose MTP-4 does not beat MTP-3 (101.3 at 127K): the fourth draft is rarely kept. On code it is 9-20% faster ([below](#drafters-on-prose-and-code)), so the preset uses MTP-4. |
 
 The intermittent 71.8 tok/s plain decode at `-ub 1024` appeared only when llama-bench built a second context in one process; the server builds one.
 
@@ -156,17 +156,17 @@ Three greedy workloads per session: the prose request above; **code gen**, a C++
 
 4K/28K rows: `-c 32768`, two alternated rounds each, within 0.6 tok/s. 88K rows: one session each; MTP at the 128K preset, DFlash2 at `-c 98304 -ub 1024`. MTP-3 keeps 85-89% of its code drafts, so depth limits it. Code-edit output hashes matched across MTP-3, MTP-4 and DFlash2. A DFlash2 confidence cutoff (`--spec-draft-p-min` 0.3 / 0.6) lowered prose speed and helped code only at 0.6.
 
-**Memory.** DFlash2 adds about 1.3 GiB (weights 1,080 MiB; its K/V is a 2,048-position ring from the GGUF's sliding window). At 128K it fits only with `-ub 512` (peak 15,788 MiB, 113 MiB free); `-ub 1024` ran out of memory mid-request. Keep `--spec-draft-ubatch 64`: it also sizes the DFlash context's compute buffer (549 MiB at the default, which fails at 128K). Repeated `--spec-*` flags now accumulate as drafter lists, so a DFlash preset must not also carry `--spec-type draft-mtp`.
+**Memory.** The Q4_K_M drafter adds about 1.3 GiB (weights 1,080 MiB; its K/V is a 2,048-position ring from the GGUF's sliding window). At 128K it fits only with `-ub 512` (peak 15,788 MiB, 113 MiB free); `-ub 1024` ran out of memory mid-request. The preset's 535 MiB Q2_K_S-MIX drafter fits `-ub 1024` ([variants](#dflash2-drafter-variants)). Keep `--spec-draft-ubatch 64`: it also sizes the DFlash context's compute buffer (549 MiB at the default, which fails at 128K). Repeated `--spec-*` flags now accumulate as drafter lists, so a DFlash preset must not also carry `--spec-type draft-mtp`.
 
-**Multi-turn soak** (`soak.py`, `cache_prompt` on): turn 1 is a code edit at 100K; turns 2-4 append the reply, 6-8K more source and "explain the error handling, then revise the longest function", growing to 125K. Both drafters stayed up and reused the cached prefix every turn.
+**Multi-turn soak** (`soak.py`, `cache_prompt` on): turn 1 is a code edit at 100K; turns 2-4 append the reply, 6-8K more source and "explain the error handling, then revise the longest function", growing to 125K. Every configuration stayed up and reused the cached prefix every turn. Runs at the same `-ub` share the turn-1 text; the `-ub 512` columns diverge.
 
-| Turn | MTP-4, `-ub 1024` | DFlash2, `-ub 512` | DFlash2 with an 8,192 window |
-|---|---:|---:|---:|
-| 1, code edit (100K cold prefill) | 188.3 (42.3 s) | **235.9** (50.0 s) | 241.8 |
-| 2, explain + revise | 157.8 | 154.1 | 114.6 |
-| 3 | 180.3 | 162.4 | 143.2 |
-| 4 | 183.6 | 148.8 | (different text) |
-| Minimum free | 877 MiB | 113 MiB | 67 MiB |
+| Turn | MTP-4, `-ub 1024` | DFlash2 Q2_K_S-MIX, `-ub 1024` (preset) | DFlash2 Q4_K_M, `-ub 512` | AEON Q3_K_M, `-ub 1024` | Q4_K_M with an 8,192 window, `-ub 512` |
+|---|---:|---:|---:|---:|---:|
+| 1, code edit (100K cold prefill) | 188.3 (42.3 s) | 230.5 (43.0 s) | 235.9 (50.0 s) | **237.9** (43.0 s) | 241.8 |
+| 2, explain + revise | **157.8** | 136.5 | 154.1 | 145.3 | 114.6 |
+| 3 | **180.3** | 164.6 | 162.4 | 173.1 | 143.2 |
+| 4 | **183.6** | 162.3 | 148.8 | 172.8 | (different text) |
+| Minimum free | 877 MiB | 403 MiB | 113 MiB | 65 MiB | 67 MiB |
 
 The explanation turns quote code from up to 8K tokens back; the DFlash2 drafter sees only its last 2,048 positions and kept 46-51% of drafts against MTP-4's 74-91%. Widening the window in the GGUF made those turns slower: the drafter does not generalize past its training window.
 
@@ -186,6 +186,6 @@ At n-max 7 the drafters are within about 5% of each other; memory decides, becau
 
 ## Local evidence
 
-Tuning runs: llamAmpere branch `rtx5080-tuning`; harness (`preset_ab.py`, reads this launcher's preset), results and op profiles in `~/code/llamAmpere/build-rtx5080/5080-run/tuning-1117/`.
+Tuning runs: llamAmpere branch `rtx5080-tuning`; harnesses (`preset_ab.py` and `preset_ab2.py`, which read this launcher's preset and replace its flags in place, and `soak.py` for the multi-turn soak), results and op profiles in `~/code/llamAmpere/build-rtx5080/5080-run/tuning-1117/`. Drafter files in `~/code/llamAmpere/models/dflash2/`.
 
 llamAmpere `16880d756`, CUDA 13.4.92, `120a-real`, UI build disabled; NInfer-5080 `2c3510cd`, local `groupwise-int-5080` artifact. Benchmarks used GPU weights with host-mapped token embeddings. Run directory on this machine: `~/code/llamAmpere/build-rtx5080/5080-run/`. Useful files: `kld-full-*.log` and `kld_ninfer.cpp` (common reference), `kv-ppl/` (matched KV scoring), `ai3-context-decode/`, `ai3-context-fit/`, `ai2-context-decode/` (timing, arguments, and memory), `coding/` (graded outputs and timings), `pilot.py` and the `*-c1.json`/`*-c2.json` pilot results, and `launcher-smoke/` (bridge). Model files, corpora, and raw run output are not copied into this repository.
