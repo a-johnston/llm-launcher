@@ -103,20 +103,21 @@ args = [
     "--spec-draft-n-max", "4", "--spec-draft-p-min", "0", "--spec-draft-ubatch", "64",
 ]
 
-# DFlash2 block drafter (z-lab, trained on stock Qwen3.8-27B; 2048-token draft window) in place of MTP.
-# The drafter weights need -ub 512 at 128K: 113 MiB minimum free in a 4-turn 100K->125K soak, no crash.
+# DFlash2 block drafter (trained on stock Qwen3.8-27B; 2048-token draft window) in place of MTP. HermiHg's Q2_K_S-MIX
+# (535 MiB) leaves room for -ub 1024 at 128K: 403 MiB minimum free in a 4-turn 100K->125K soak. z-lab's Q4_K_M needs
+# -ub 512 (113 MiB free, 100K prefill 50.0 s vs 43.0 s) for about 3% more decode.
 [presets.ai3-128k-dflash]
 backend = "llamampere"
 title = "Swift AI3 128K text, DFlash2 drafter"
-description = "RTX 5080, Turbo6/Turbo6, DFlash2 block 8, one slot; OpenAI/Anthropic :8080"
+description = "RTX 5080, Turbo6/Turbo6, DFlash2 block 8 (Q2_K_S-MIX), one slot; OpenAI/Anthropic :8080"
 note = "Code edits/generation +10-25% over MTP-4; slower on prose that quotes context >2K tokens back"
 values.model = "models/ai3/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf"
-values.drafter = "models/dflash2/Qwen3.8-27B-DFlash2-Q4_K_M.gguf"
+values.drafter = "models/dflash2/Qwen3.8-27B-DFlash2-Q2_K_S-MIX.gguf"
 requires = ["$model", "$drafter"]
 env.GGML_CUDA_AI23_MMVR_CFG = "4x8"
 args = [
     "-m", "$model", "--port", "8080", "--alias", "swift-ai3", "--no-webui",
-    "-c", "131072", "--parallel", "1", "--fit", "off", "-ngl", "99", "-b", "2048", "-ub", "512",
+    "-c", "131072", "--parallel", "1", "--fit", "off", "-ngl", "99", "-b", "2048", "-ub", "1024",
     "-fa", "on", "-ctk", "turbo6", "-ctv", "turbo6", "--kv-gpu-tokens", "0",
     "--override-tensor", "token_embd.weight=CPU", "--no-context-shift", "--cache-ram", "0", "--no-cache-disk",
     "--cache-prompt", "--reasoning", "off", "--no-spec-mb-mtp", "--spec-type", "draft-dflash", "-md", "$drafter", "-ngld", "99",

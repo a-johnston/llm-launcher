@@ -5,7 +5,7 @@ Measured November 17, 2026 on one RTX 5080 (16 GB), headless. This card covers t
 | Workload | Start here | Evidence and limits |
 |---|---|---|
 | Everyday text and coding, one long session | **`llm-launcher ai3-128k`**: resident Turbo6 K/V, MTP-4 | After the [RTX 5080 tuning](#rtx-5080-tuning-november-17-evening): 61 s cold prefill and about 100 decode tok/s after a 127K prompt, 1,027 MiB minimum reported free (MTP-3; MTP-4 is [within 2% on prose and 9-20% faster on code](#drafters-on-prose-and-code)). Small PPL change at 16K; retrieval near the context limit is unverified. |
-| Edit-heavy coding, one long session | **`llm-launcher ai3-128k-dflash`**: DFlash2 block drafter instead of MTP | 10-25% faster than MTP-4 on code edits and generation; slower on prose turns that quote context more than 2K tokens back. 113 MiB minimum free at 128K; a 4-turn soak to 125K did not crash. |
+| Edit-heavy coding, one long session | **`llm-launcher ai3-128k-dflash`**: DFlash2 block drafter (HermiHg Q2_K_S-MIX) instead of MTP | 10-25% faster than MTP-4 on code edits and generation; slower on prose turns that quote context more than 2K tokens back. 403 MiB minimum free at 128K with `-ub 1024`; a 4-turn soak to 125K did not crash. [Drafter variants](#dflash2-drafter-variants). |
 | Short concurrent text requests | **AI3 at two slots; AI2 at four** | Best respective settings on a burst of eight short coding tasks. AI2 ran at eight slots; AI3 did not fit at eight with the tested Q8/MTP configuration. This does not qualify two long sessions. |
 | More VRAM margin at 128K | **AI2, resident Q8 K/V** | 92.2 decode tok/s after a full 128K prompt with about 1.9 GiB free. AI2 has more distribution drift from stock BF16 than AI3; the coding pilot cannot rank their quality reliably. |
 | Near-256K, one session | **AI2 with `--tiered-tq`** | A 261,120-token prompt and 384-token answer fit without streaming. Decode was 55.1 tok/s, but the cold prefill took 12m 28s. Not a good daily default. |
@@ -169,6 +169,20 @@ Three greedy workloads per session: the prose request above; **code gen**, a C++
 | Minimum free | 877 MiB | 113 MiB | 67 MiB |
 
 The explanation turns quote code from up to 8K tokens back; the DFlash2 drafter sees only its last 2,048 positions and kept 46-51% of drafts against MTP-4's 74-91%. Widening the window in the GGUF made those turns slower: the drafter does not generalize past its training window.
+
+### DFlash2 drafter variants
+
+Same nine requests, `-c 98304 -ub 1024`, one session per drafter, decode tok/s. AEON is [AEON-7's fine-tune](https://huggingface.co/AEON-7/AEON-DFlash2-Qwen3.8-27B) of the z-lab drafter for their own uncensored target (block 10), converted here from its bf16 safetensors with `convert_hf_to_gguf.py --target-model-dir` (the Qwen3.8-27B config and tokenizer files only) and quantized without an imatrix. Q2_K_S-MIX is [HermiHg's imatrix quant](https://huggingface.co/HermiHg/Qwen3.8-27B-DFlash2-Q2_K_S-MIX-GGUF) of the z-lab weights.
+
+| Workload @ depth | z-lab Q4_K_M | z-lab Q2_K_S-MIX | AEON Q4_K_M | AEON Q3_K_M | AEON Q4_K_M, n-max 9 |
+|---|---:|---:|---:|---:|---:|
+| prose @ 4K / 28K / 88K | 138.9 / 125.1 / 114.2 | 136.1 / 120.8 / 107.7 | 142.7 / 129.6 / 116.1 | 141.3 / 132.1 / 112.8 | 74.8 / 59.3 / 46.3 |
+| code gen @ 4K / 28K / 88K | 286.0 / 222.2 / 169.3 | 270.9 / 227.7 / 172.3 | 274.4 / 221.5 / 169.2 | 269.5 / 220.8 / 161.5 | 156.9 / 119.9 / 69.1 |
+| code edit @ 4K / 28K / 88K | 295.4 / 262.9 / 227.3 | 292.7 / 262.6 / 214.7 | 304.9 / 271.6 / 235.1 | 289.9 / 269.8 / 222.9 | 165.6 / 134.1 / 92.1 |
+| File | 1,090 MiB | 535 MiB | 1,090 MiB | 874 MiB | |
+| 128K fit (soak, minimum free) | `-ub 512`, 113 MiB | `-ub 1024`, 403 MiB | `-ub 512` (not soaked) | `-ub 1024`, 65 MiB | |
+
+At n-max 7 the drafters are within about 5% of each other; memory decides, because `-ub 1024` reads a 100K prompt in 43.0 s against 50.0 s at 512. AEON's full block of 10 halves decode: a verify width above 8 leaves the fused attention tiles and the AI+ decode kernels. The EXL3 drafters (Mia-AiLab 5.0 bpw, igor255 4.0 bpw, vcruz305 3.08-4.55 bpw) are 1.04-1.47 GB files, no smaller than Q4_K_M, and llamAmpere's EXL3 loader has no DFlash glue wiring; not tested.
 
 ## Local evidence
 
