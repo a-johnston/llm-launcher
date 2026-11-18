@@ -1,4 +1,4 @@
-"""Exercise real POSIX exec using a tiny fake engine, without starting inference."""
+"""Exercise real POSIX exec through a user-defined backend, without inference."""
 
 import json
 import os
@@ -9,35 +9,56 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.skipif(os.name != "posix", reason="launcher uses POSIX process replacement")
-def test_engine_inherits_pid_cwd_arguments_and_exit_status(tmp_path: Path) -> None:
-    engine = tmp_path / "fake engine"
+@pytest.mark.parametrize("mode", ["local", "env", "override", "flag"])
+def test_native_process_replacement(tmp_path: Path, mode: str) -> None:
+    folder = tmp_path / "working dir"
+    folder.mkdir()
+    model = "a model;not a shell.gguf"
+    (folder / model).touch()
+    engine = folder / "fake engine"
     engine.write_text(
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
-        "print(json.dumps({'pid': os.getpid(), 'cwd': os.getcwd(), 'args': sys.argv[1:]}))\n"
+        "print(json.dumps({'pid': os.getpid(), 'cwd': os.getcwd(), 'args': sys.argv[1:], "
+        "'key': os.getenv('TEST_SERVER_KEY'), 'setting': os.getenv('TEST_BACKEND_SETTING')}))\n"
         "sys.exit(37)\n"
     )
     engine.chmod(0o755)
-    models = tmp_path / "models dir"
-    models.mkdir()
-    config = models / "a config;not a shell.json"
-    config.write_text(json.dumps({"server": {}, "engine": {}}))
-    script = (
-        "from pathlib import Path\n"
-        "from basalt_launcher import cli\n"
-        "from basalt_launcher.config import LaunchConfig\n"
-        f"cli.resolve_executable = lambda: {str(engine)!r}\n"
-        "cli.resolve_python = lambda: '/py/python'\n"
-        f"cli.launch(LaunchConfig('test', 'Fake', '', Path({str(config)!r})), ['--host', '0.0.0.0', '--api-key', '1 2'])\n"
-        "raise AssertionError('exec returned')\n"
-    )
-    with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+    manifest = tmp_path / "presets.toml"
+    manifest.write_text(f'''
+[backends.demo]
+cwd = "working dir"
+argv = ["./fake engine", "serve"]
+env.TEST_BACKEND_SETTING = "default"
+[backends.demo.network]
+host-flag = "--bind"
+default-host = "0.0.0.0"
+api-key-env = "TEST_SERVER_KEY"
+{'api-key-flag = "--secret"' if mode == "flag" else ""}
+[presets.test]
+backend = "demo"
+args = ["$model", "--capacity", "512"]
+values.model = "{model}"
+requires = ["$model"]
+env.TEST_BACKEND_SETTING = "preset setting"
+''')
+    flags = ["--local"] if mode == "local" else ["--api-key", "override-secret"] if mode == "override" else []
+    args = [sys.executable, "-m", "llm_launcher", "--config", str(manifest), "test", *flags]
+    with subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=os.environ | {"TEST_SERVER_KEY": "env-secret"}
+    ) as process:
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode == 37, stderr
-        result = json.loads(stdout.splitlines()[-1])
+        *preview, payload = stdout.splitlines()
+        assert "env-secret" not in "\n".join(preview) and "override-secret" not in "\n".join(preview)
+        result = json.loads(payload)
+        expected_args = ["serve", model, "--capacity", "512", "--bind", "127.0.0.1" if mode == "local" else "0.0.0.0"]
+        if mode == "flag":
+            expected_args.extend(["--secret", "env-secret"])
         assert result == {
             "pid": process.pid,
-            "cwd": str(models),
-            "args": ["serve", "--config", str(config), "--python", "/py/python", "--host", "0.0.0.0", "--api-key", "1 2"],
+            "cwd": str(folder),
+            "args": expected_args,
+            "key": {"env": "env-secret", "override": "override-secret"}.get(mode),
+            "setting": "preset setting",
         }

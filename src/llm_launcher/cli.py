@@ -1,0 +1,200 @@
+"""Select a launch preset and hand the terminal and PID to its native server."""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import os
+import shlex
+import shutil
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from llm_launcher import __version__
+from llm_launcher.config import LaunchConfig, LauncherError, configurations
+
+
+@dataclass
+class Invocation:
+    argv: list[str]
+    preview_argv: list[str]
+    env: dict[str, str]
+    preview_env: dict[str, str]
+    unset_env: list[str] = field(default_factory=list)
+
+    def preview(self, cwd: Path) -> str:
+        env_args = [arg for name in self.unset_env if name not in self.preview_env for arg in ("-u", name)]
+        env_args.extend(f"{key}={value}" for key, value in self.preview_env.items())
+        prefix = ["env", *env_args] if env_args else []
+        return f"cd {shlex.quote(str(cwd))} && {shlex.join([*prefix, *self.preview_argv])}"
+
+
+def _loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def invocation(config: LaunchConfig, args: argparse.Namespace) -> Invocation:
+    result = Invocation(list(config.argv), list(config.argv), dict(config.environment), dict(config.environment))
+    network = config.network
+    if network is None:
+        if args.local or args.host is not None or args.api_key is not None or args.cors_origin:
+            raise LauncherError(f"Backend {config.backend!r} uses native arguments and has no launcher network settings.")
+        return result
+
+    host = "127.0.0.1" if args.local else args.host or network.default_host
+    tail = [network.host_flag, host]
+    result.argv.extend(tail)
+    result.preview_argv.extend(tail)
+    key_env = network.api_key_env
+    key = None if args.local else args.api_key or (os.environ.get(key_env) if key_env else None)
+    if key_env:
+        result.unset_env.append(key_env)
+        result.env.pop(key_env, None)
+        result.preview_env.pop(key_env, None)
+    if key is None and not _loopback(host):
+        source = f" or set {key_env}" if key_env else ""
+        if not (network.api_key_flag or key_env):
+            raise LauncherError(f"Backend {config.backend!r} has no API key setting for a network bind.")
+        if not args.dry_run:
+            raise LauncherError(f"Serving {host} needs an API key: pass --api-key{source}, or use --local.")
+    if key is not None or not _loopback(host):
+        if network.api_key_flag:
+            result.argv.extend((network.api_key_flag, key or ""))
+            result.preview_argv.extend((network.api_key_flag, "<redacted>"))
+        elif key_env:
+            result.env[key_env] = key or ""
+            result.preview_env[key_env] = "<redacted>"
+        else:
+            raise LauncherError(f"Backend {config.backend!r} has no API key setting.")
+    if args.cors_origin:
+        if not network.cors_flag:
+            raise LauncherError(f"Backend {config.backend!r} does not support --cors-origin; use native preset arguments.")
+        if network.cors_join is None:
+            cors = [arg for origin in args.cors_origin for arg in (network.cors_flag, origin)]
+        else:
+            cors = [network.cors_flag, network.cors_join.join(args.cors_origin)]
+        result.argv.extend(cors)
+        result.preview_argv.extend(cors)
+    return result
+
+
+def _executable(value: str, cwd: Path, env: dict[str, str]) -> str:
+    path = env.get("PATH", os.defpath)
+    path = os.pathsep.join(str(cwd / part) for part in path.split(os.pathsep))
+    candidate = str(cwd / value) if "/" in value else value
+    if executable := shutil.which(candidate, path=path):
+        return executable
+    raise LauncherError(f"Executable not found or not executable: {candidate}. Check the backend's argv or paths.")
+
+
+def highlight(text: str) -> str:
+    if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb" or not sys.stdout.isatty():
+        return text
+    return f"\033[1;36m{text}\033[0m"
+
+
+def print_configurations(configs: Sequence[LaunchConfig]) -> None:
+    for index, config in enumerate(configs, start=1):
+        suffix = ""
+        try:
+            if config.missing_files():
+                suffix = " [files missing]"
+        except LauncherError:
+            suffix = " [invalid native config]"
+        print(f"{index}: {highlight(config.id)} :: {config.title} [{config.backend}]{suffix}")
+        indent = " " * len(f"{index}: ")
+        if config.description:
+            print(f"{indent}{config.description}")
+        if config.note:
+            print(f"{indent}Note: {config.note}")
+
+
+def select_configuration(configs: Sequence[LaunchConfig]) -> LaunchConfig | None:
+    if not sys.stdin.isatty():
+        raise LauncherError("Interactive selection requires a terminal. Use --list, then pass a preset ID.")
+    print("LLM launch presets\n")
+    print_configurations(configs)
+    while True:
+        try:
+            answer = input("\nSelect a number (Enter or q to quit): ").strip()
+        except EOFError:
+            return None
+        if not answer or answer.lower() in {"q", "quit"}:
+            return None
+        try:
+            index = int(answer)
+        except ValueError:
+            index = 0
+        if 1 <= index <= len(configs):
+            return configs[index - 1]
+        print(f"Choose a number from 1 to {len(configs)}, or q to quit.")
+
+
+def launch(config: LaunchConfig, call: Invocation) -> None:
+    if not config.cwd.is_dir():
+        raise LauncherError(f"Working directory for {config.id!r} not found: {config.cwd}")
+    if missing := config.missing_files():
+        paths = "\n".join(f"  {path}" for path in missing)
+        raise LauncherError(f"Files missing for {config.id}:\n{paths}")
+    env = {key: value for key, value in os.environ.items() if key not in call.unset_env} | call.env
+    for prerequisite in config.executables:
+        _executable(prerequisite, config.cwd, env)
+    executable = _executable(call.argv[0], config.cwd, env)
+    print(f"Launching {config.title}\n({call.preview(config.cwd)})", flush=True)
+    sys.stderr.flush()
+    os.chdir(config.cwd)
+    os.execve(executable, [executable, *call.argv[1:]], env)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Select an LLM preset and exec its native server.")
+    parser.add_argument("preset", nargs="?", help="skip the menu and launch this preset ID")
+    parser.add_argument("--config", type=Path, help="use this TOML overlay instead of the default user presets file")
+    parser.add_argument("--list", action="store_true", help="list presets and file availability, then exit")
+    parser.add_argument("--dry-run", action="store_true", help="preview the command without credentials or launching")
+    parser.add_argument("--local", action="store_true", help="bind to 127.0.0.1 without an API key")
+    parser.add_argument("--host", help="override the backend's listen address")
+    parser.add_argument("--api-key", help="override the backend's API key environment variable")
+    parser.add_argument(
+        "--cors-origin", action="append", default=[], metavar="ORIGIN", help="allow a browser origin (repeatable)"
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    args = parser.parse_args(argv)
+    if args.local and (args.host is not None or args.api_key is not None):
+        parser.error("--local takes neither --host nor --api-key")
+    try:
+        configs = configurations(args.config)
+        if args.list:
+            print_configurations(configs)
+            return 0
+        if args.preset is None:
+            config = select_configuration(configs)
+        else:
+            config = next((item for item in configs if item.id == args.preset), None)
+            if config is None:
+                parser.error(f"unknown preset {args.preset!r}; use --list")
+        if config is None:
+            return 0
+        call = invocation(config, args)
+        if args.dry_run:
+            print(call.preview(config.cwd))
+        else:
+            launch(config, call)
+        return 0
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
+        return 130
+    except (LauncherError, OSError) as error:
+        print(f"llm-launcher: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

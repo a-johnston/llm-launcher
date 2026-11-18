@@ -1,0 +1,117 @@
+[backends.basalt]
+cwd = "~/.local/share/basalt/models"
+argv = ["$BASALT_BIN", "serve", "--config", "$config", "--python", "$BASALT_PYTHON"]
+executables = ["$BASALT_PYTHON"]
+basalt-config = "$config"
+
+[backends.basalt.paths]
+BASALT_BIN = "~/code/basalt/bin/basalt"
+BASALT_PYTHON = "~/code/basalt/.venv/bin/python"
+
+[backends.basalt.network]
+default-host = "0.0.0.0"
+host-flag = "--host"
+api-key-env = "BASALT_API_KEY"
+api-key-flag = "--api-key"
+cors-flag = "--cors-origin"
+
+[backends.llamampere]
+cwd = "~/code/llamAmpere"
+argv = ["$LLAMAMPERE_BIN"]
+
+[backends.llamampere.paths]
+LLAMAMPERE_BIN = "~/code/llamAmpere/build-rtx5080/bin/llama-server"
+
+[backends.llamampere.network]
+default-host = "0.0.0.0"
+host-flag = "--host"
+api-key-env = "LLAMA_API_KEY"
+cors-flag = "--cors-origins"
+cors-join = ","
+
+[backends.ninfer]
+cwd = "~/code/ninfer-5080"
+argv = ["$NINFER_BIN"]
+
+[backends.ninfer.paths]
+NINFER_BIN = "~/code/ninfer-5080/build/apps/ninfer-serve"
+
+[backends.ninfer.network]
+default-host = "0.0.0.0"
+host-flag = "--host"
+api-key-env = "NINFER_API_KEY"
+api-key-flag = "--api-key"
+
+# Basalt speed ranges from 1K, 4K, 32K and 72K context (2026-11-13; see README).
+[presets.coder]
+backend = "basalt"
+title = "GSQ-RCO Coder IQ1_M (wright802 pack) 128K"
+description = "23.4 GiB, 174-186 tok/s"
+note = "ISTA-DASLab coder prune"
+values.config = "basalt-coder-128k.json"
+
+[presets.exl3-166]
+backend = "basalt"
+title = "turboderp EXL3 1.66 bpw, Q6_K dense, 512 experts"
+description = "22.7 GiB, 288-322 tok/s"
+note = "KLD 0.459 to Flash-Next BF16"
+values.config = "basalt-e166q6k.json"
+
+[presets.gyro-coder]
+backend = "basalt"
+title = "Gyro-Coder TQ2_0, 256 experts"
+description = "14.9 GiB, 222-236 tok/s"
+note = "v1.0 expert set: watch tool-call tags in long sessions"
+values.config = "basalt-gyro-coder-128k.json"
+
+[presets.gyro-coder-l]
+backend = "basalt"
+title = "Gyro-Coder-L v1.2 TQ3_0, 512 experts"
+description = "22.6 GiB, 166-187 tok/s"
+note = "Hung the GPU (Xid 109) once in depth bench"
+values.config = "basalt-gyro-coder-l-128k.json"
+
+[presets.gyro-s]
+backend = "basalt"
+title = "Gyro-S TQ1_0, 512 experts"
+description = "24.0 GiB, 286-310 tok/s"
+note = "General use as well as code; KLD 0.398 to Flash-Next BF16"
+values.config = "basalt-gyro-s-128k.json"
+
+[presets.swift-e3d6s]
+backend = "basalt"
+title = "Swift 1.5 coder-256, EXL3 3 bpw experts / 6 bpw dense, session calibration"
+description = "21.3 GiB, 193-210 tok/s"
+note = "Own quant of the Swift fine-tune, calibrated on agent sessions"
+values.config = "basalt-swift-e3d6s-128k.json"
+
+[presets.ai3-128k]
+backend = "llamampere"
+title = "Swift AI3 128K text"
+description = "RTX 5080, Turbo6/Turbo6, MTP-3, one slot; OpenAI/Anthropic :8080"
+note = "99 tok/s at 127K in the single-slot decode test; chat-bridge generic profile"
+values.model = "models/ai3/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf"
+requires = ["$model"]
+args = [
+    "-m", "$model", "--port", "8080", "--alias", "swift-ai3", "--no-webui",
+    "-c", "131072", "--parallel", "1", "--fit", "off", "-ngl", "99", "-b", "1792", "-ub", "256",
+    "-fa", "on", "-ctk", "turbo6", "-ctv", "turbo6", "--kv-gpu-tokens", "0",
+    "--override-tensor", "token_embd.weight=CPU", "--no-context-shift", "--cache-ram", "0", "--no-cache-disk",
+    "--cache-prompt", "--reasoning", "off", "--no-spec-mb-mtp", "--spec-type", "draft-mtp",
+    "--spec-draft-n-max", "3", "--spec-draft-p-min", "0", "--spec-draft-ubatch", "64",
+]
+
+[presets.ninfer-128k]
+backend = "ninfer"
+title = "NInfer Qwen3.8-27B 128K Vision"
+description = "RTX 5080, Q4 KV, MTP-3, one slot; OpenAI/Anthropic :8091"
+note = "Native launch settings from ninfer-5080/host.sh; image and video enabled"
+values.model = "model/qwen3_8_27b.ninfer"
+requires = ["$model"]
+args = [
+    "$model", "--port", "8091", "--model-id", "qwen3.8-27b", "--max-context", "131072",
+    "--kv-capacity", "131072", "--prefill-chunk", "1792", "--kv-dtype", "q4", "--spec", "mtp",
+    "--draft-tokens", "3", "--embedding-host", "--max-concurrency", "1", "--default-max-tokens", "130235",
+    "--default-thinking-budget", "97677", "--prefix-checkpoint-policy", "rolling-tool", "--vision",
+    "--vision-max-tokens", "2048", "--cors",
+]

@@ -1,98 +1,84 @@
-# basalt-launcher
+# llm-launcher
 
-A tiny personal launcher for Basalt, copied from [rstrata-launcher](../rstrata-launcher). Select a preset from a
-numbered menu; the launcher changes to the models directory and replaces its own process with
-`basalt serve --config CONFIG --python PYTHON --host 0.0.0.0 --api-key KEY` using `exec`. It does not stay running as a wrapper, so Ctrl-C, signals
-and the exit status belong to the server.
+Pick a local LLM preset and run its native server. The launcher changes to the preset's working directory and uses POSIX `exec`: Ctrl-C, signals, and exit status belong to the server. There is no permanent wrapper or API proxy. Python 3.12+, uv, Linux/POSIX; no runtime Python dependencies.
 
-Python 3.12+, uv, Linux/POSIX. There are no runtime Python dependencies.
-
-## Install and use (fish)
-
-```fish
+```sh
 cd ~/code/basalt-launcher
-uv tool install --editable .
-basalt-launcher
+uv run --locked llm-launcher --list
+uv run --locked llm-launcher ai3-128k --dry-run
+uv run --locked llm-launcher ai3-128k --local
 ```
 
-Without installing: `uv run basalt-launcher`.
+Leave out the preset ID for the numbered menu. To install the new command, use `uv tool install --editable .`. The checkout directory can keep its existing name. If you installed the old `basalt-launcher` tool, `uv tool uninstall basalt-launcher` removes its old entry point; existing Basalt run configs do not move.
 
-Each preset is a Basalt v2 run config (JSON with a `models` entry plus `engine` and `server` sections; Basalt 0.3
-refuses the older single-model shape) in `~/.local/share/basalt/models/`. The
-port comes from the config (all of these: 8091, OpenAI and Anthropic APIs under `/v1`). Requests must name the model
-as `/v1/models` reports it.
+## Included presets
 
-## Network
-
-The launcher serves the network by default, because the clients run on other machines (the laptop's pi connects to
-`http://192.168.0.179:8091/v1`). It adds `--host 0.0.0.0 --api-key KEY` after the config; Basalt's command line wins
-over the config's `127.0.0.1`, and Basalt wants a key whenever it listens beyond this PC (a key cannot be put in a
-config file). Clients send it as `Authorization: Bearer KEY`.
-
-There is no default key: without `--local`, the launcher stops before the menu unless `--api-key` or `BASALT_API_KEY`
-gives one. A fish universal variable keeps it out of each command line you type: `set -Ux BASALT_API_KEY ...`. (The
-server still gets it as `--api-key KEY`, since Basalt takes a key only on its command line, so `ps` shows it.)
-
-| Flag | Effect |
+| Presets | Native backend and configuration |
 | --- | --- |
-| (none) | listen on `0.0.0.0` with the key from `BASALT_API_KEY` (required) |
-| `--host ADDR` | listen on `ADDR` instead (for example only the LAN address) |
-| `--api-key KEY` | use `KEY` |
-| `--local` | this PC only: the config's `127.0.0.1`, no key |
-| `--cors-origin ORIGIN` | let web pages from `ORIGIN` call `/v1/*` (repeatable; `'*'` for any page). Passed through as Basalt's own `--cors-origin`, which replaces any `cors-origin` list in the config and works with `--local` too |
+| `ai3-128k` | llamAmpere RTX 5080 build, Swift AI3 GGUF, Turbo6 K/V, MTP-3, 128K and one slot, text only. Port **8080**, served model ID **`swift-ai3`**. |
+| `ninfer-128k` | `ninfer-5080/host.sh` settings: Qwen3.8-27B `.ninfer`, Q4 KV, 128K and one slot, MTP-3, Vision enabled. Port **8091**, model ID **`qwen3.8-27b`**. No key is embedded. |
+| `coder`, `exl3-166`, `gyro-coder`, `gyro-coder-l`, `gyro-s`, `swift-e3d6s` | Basalt, unchanged run configs under `~/.local/share/basalt/models/`. Port **8091** with the included machine's configs; use the model ID returned by `/v1/models`. |
 
-Quote `'*'` in fish, which otherwise treats it as a glob.
+The list includes each backend and marks missing model/config files. Launcher commands pass native arguments without shell interpretation. Basalt still reads its own JSON; its relative model and profile paths are evaluated from the models directory. Its binary (`BASALT_BIN`) and server Python (`BASALT_PYTHON`) default to paths in `~/code/basalt`, using the local `exl3` build for the EXL3 and Gyro packs. Override the other binaries with `LLAMAMPERE_BIN` or `NINFER_BIN`. The launcher does not build, install, or download models or engines. Stop one server before switching presets on the same GPU.
 
-| ID | Config | Pack |
-| --- | --- | --- |
-| `coder` | `basalt-coder-128k.json` | GSQ-RCO Coder IQ1_M (wright802's pack) |
-| `exl3-166` | `basalt-e166q6k.json` | turboderp EXL3 1.66 bpw, Q6_K dense, 512 experts |
-| `gyro-coder` | `basalt-gyro-coder-128k.json` | Gyro-Coder TQ2_0, 256 experts |
-| `gyro-coder-l` | `basalt-gyro-coder-l-128k.json` | Gyro-Coder-L v1.2 TQ3_0, 256 experts |
-| `gyro-s` | `basalt-gyro-s-128k.json` | Gyro-S TQ1_0, 512 experts |
-| `swift-e3d6s` | `basalt-swift-e3d6s-128k.json` | Swift 1.5 coder-256, EXL3 3 bpw experts / 6 bpw dense, session calibration |
+Menu timings are workload-specific, not a cross-backend ranking. Basalt's ranges were measured on 2026-11-13 at 1K, 4K, 32K, and 72K prompt depths (C++ context, 640 generated code tokens, four runs each). AI3's menu number is the 127K single-slot text result, with prompt reuse disabled for measurement. The launch preset allows reuse so chat turns can keep their common prompt prefix.
 
-What went into each pack, and how it measured, is in the `MODEL_CARD.md` beside it and in
-`~/.local/share/basalt/models/README.md`. `--list` (and the menu) shows each preset as `N: ID :: title`, then its
-experts' size and decode speed, then a note if it has one. The ID is highlighted on a terminal (`NO_COLOR` turns that
-off). It also marks a preset whose config, pack or expert profile is missing. The speed range runs from the slowest
-to the fastest of 1K, 4K, 32K and 72K contexts (2026-11-13: each preset's own config, C++ source as context, then
-640 tokens of Python with thinking off at temperature 0.7 and end-of-turn banned, mean of 4 runs per depth). Compare
-these numbers with each other only, not with the depth bench in the models README.
+## Model and backend investigations
 
-```fish
-basalt-launcher --list
-basalt-launcher swift-e3d6s --dry-run
-basalt-launcher gyro-coder
-basalt-launcher exl3-166 --local
-basalt-launcher gyro-coder --cors-origin https://chat.example.com
+- [Swift Qwen3.8-27B ATX AI3 and AI2 on RTX 5080](docs/investigations/qwen38-27b-swift-atx-rtx5080.md) — training and calibration sources, NInfer comparison, KV choices, long-context fit, and coding/concurrency samples.
+
+Keep new cards under `docs/investigations/`. Lead with which preset or workload the findings support, then separate publisher claims from local measurements. Record the tested artifact, backend, hardware, and workload, and link the evidence where available; leave raw logs and model files out of the repo.
+
+## Network and chat-bridge
+
+Built-in presets keep the LAN default (`0.0.0.0`). Use `--local` to bind explicitly to `127.0.0.1` without a key, or `--host ADDRESS` for a different interface. A non-loopback bind requires `--api-key KEY` or the selected backend's key variable: `BASALT_API_KEY`, `LLAMA_API_KEY`, or `NINFER_API_KEY`. `--dry-run` needs no key and previews the command with credentials redacted. llamAmpere receives its key in the child environment; Basalt and NInfer take it as a native argument, so it can still be visible in the process list.
+
+`--cors-origin ORIGIN` is repeatable for Basalt and llamAmpere. The NInfer preset retains its native `--cors` switch, which does not take individual origins.
+
+For **stateful Responses** with AI3, point [chat-bridge](../chat-bridge) at llamAmpere's **Chat Completions** API:
+
+```sh
+chat-bridge --profile generic --upstream http://127.0.0.1:8080/v1 --model swift-ai3 --media ''
 ```
 
-`--dry-run` prints the command, network flags included, without checking files or the engine; it still needs a key
-unless `--local`, and prints it. Edit the JSON configs to change engine flags
-(context, KV format, VRAM reserve, profile); the launcher passes them through untouched.
+Frontends call the bridge at `http://127.0.0.1:8090/v1`. The bridge owns `previous_response_id` and replays the conversation to the backend. llamAmpere's native `/v1/responses` exists but rejects `previous_response_id`; it is not a substitute for the bridge's stateful route. For an authenticated backend, set `CHAT_BRIDGE_UPSTREAM_API_KEY` to the backend's key. That is separate from the key frontend clients use to call the bridge.
 
-## Engine and Python
+## Add another backend or preset
 
-- **Engine:** `~/code/basalt/bin/basalt`, overridable with `BASALT_BIN`. This is the `exl3` branch build of the fork
-  (see `~/.local/share/basalt/models/ENGINE.md`); stock Basalt cannot read the trellis (Gyro) or EXL3 expert formats,
-  only the `coder` pack. The binary is whatever was last built in that checkout, whichever branch is checked out now.
-- **Python:** `~/code/basalt/.venv/bin/python`, overridable with `BASALT_PYTHON`: the environment with the server
-  frontend's dependencies.
+Put TOML in `~/.config/llm-launcher/presets.toml` (or under `$XDG_CONFIG_HOME`); `--config FILE` selects an alternate overlay. Definitions add to the built-ins or replace an entire backend or preset with the same ID. No Python code is needed for another executable:
 
-The launcher does not build, install or update either.
+```toml
+[backends.myserver]
+cwd = "~/models"
+argv = ["$MY_SERVER_BIN", "serve", "--model", "$model"]
+paths.MY_SERVER_BIN = "~/bin/my-server"  # environment override, with a default
 
-## Customize
+# Optional: omit this table if you want to supply only native args and env.
+[backends.myserver.network]
+host-flag = "--listen"
+default-host = "127.0.0.1"
+api-key-env = "MY_SERVER_API_KEY"
+# api-key-flag = "--api-key"           # set when the server needs argv instead of env
+# cors-flag = "--cors-origin"         # repeat the flag, or set cors-join = ","
 
-Edit `PRESETS` in **`src/basalt_launcher/config.py`**: an ID, the config's file name, a title, the size and speed
-line, and a note (`""` for none). With an editable install, changes apply without reinstalling.
+[presets.my-model]
+backend = "myserver"
+title = "My model"
+description = "Local text server, port 8082"
+values.model = "weights/my model.gguf"
+requires = ["$model"]
+args = ["--port", "8082"]
+# env.NATIVE_TUNING_SETTING = "1"
+```
+
+- `argv` is an array with an executable followed by native arguments. Preset `args` and launcher-managed network flags follow it. Executables can be absolute paths, paths relative to `cwd` (use `./`), or names on `PATH`. `executables` can declare additional executable prerequisites.
+- `cwd` can be set on the backend or preset. Relative `cwd` is resolved beside the defining TOML file. Relative model/config paths and `requires` are evaluated in that working directory.
+- `$name` or `${name}` substitutes a value from the preset's `values` or the backend's declared `paths`; `$$` encodes a literal dollar sign. Values stay in their original argv element. `env` can add non-secret native tuning settings, with preset values overriding backend values. Put credentials in the network setting, not in literal preset args or `env`.
+- Without `network`, the launcher adds no listen, authentication, or CORS arguments. Configure those through the backend's native `argv`, `args`, and `env` instead. With `network`, leave the corresponding native flags out of `argv` and `args` so the launcher owns them.
 
 ## Development
 
-Same conventions as rstrata-launcher: `src/` layout, hatchling, uv dependency groups, pytest, Ruff, ty, optional prek
-hooks.
-
-```fish
+```sh
 uv sync --locked
 uv run --locked pytest
 uv run --locked ruff check .
@@ -100,4 +86,4 @@ uv run --locked ruff format --check .
 uv run --locked ty check .
 ```
 
-Tests use a fake engine and mock process replacement; they do not load a model or start a server.
+Tests exercise command previews, user presets, credentials, and POSIX handoff using a fake executable. They do not start a GPU workload.
