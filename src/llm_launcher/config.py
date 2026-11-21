@@ -38,6 +38,10 @@ class LaunchConfig:
     environment: dict[str, str] = field(default_factory=dict)
     network: Network | None = None
     basalt_config: Path | None = None
+    bridge_port: int | None = None
+    bridge_handler: str = "generic"
+    context_length: int | None = None
+    input_modalities: tuple[str, ...] | None = None
 
     def missing_files(self) -> tuple[Path, ...]:
         required = list(self.requires)
@@ -76,6 +80,22 @@ def _manifest_config(
         **entry.get("values", {}),
     }
 
+    context_length = entry.get("context-length")
+    if context_length is not None:
+        if type(context_length) is not int or context_length <= 0:
+            raise ValueError("context-length must be a positive integer")
+        if "context_length" in variables:
+            raise ValueError("context-length already defines $context_length")
+        variables["context_length"] = str(context_length)
+    modalities = entry.get("input-modalities")
+    if modalities is not None and (
+        not isinstance(modalities, list)
+        or not modalities
+        or any(m not in ("text", "image", "video") for m in modalities)
+        or len(set(modalities)) != len(modalities)
+    ):
+        raise ValueError("input-modalities must be a nonempty array of distinct text, image or video entries")
+
     def expand(value: str) -> str:
         return os.path.expanduser(Template(value).substitute(variables))
 
@@ -88,7 +108,17 @@ def _manifest_config(
         network = Network(**{key.replace("-", "_"): expand(value) for key, value in backend["network"].items()})
     environment = {key: expand(value) for key, value in (backend.get("env", {}) | entry.get("env", {})).items()}
     basalt_config = backend.get("basalt-config")
+    port = entry.get("bridge-port", backend.get("bridge-port"))
+    if port is not None and (type(port) is not int or not 1 <= port <= 65535 or network is None):
+        raise ValueError("bridge-port requires a valid port and managed network settings")
+    handler = entry.get("bridge-handler", backend.get("bridge-handler", "generic"))
+    if handler not in ("generic", "basalt", "ninfer"):
+        raise ValueError("unknown bridge-handler")
     return LaunchConfig(
+        context_length=context_length,
+        input_modalities=tuple(modalities) if modalities is not None else None,
+        bridge_port=port,
+        bridge_handler=handler,
         id=id_,
         backend=entry["backend"],
         title=entry.get("title", id_),

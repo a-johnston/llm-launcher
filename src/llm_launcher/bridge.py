@@ -1,0 +1,152 @@
+"""Serve launchable presets behind one local chat-bridge endpoint."""
+
+import argparse
+import asyncio
+import os
+import signal
+import socket
+from contextlib import asynccontextmanager, suppress
+
+import anyio
+import httpx
+import uvicorn
+from chat_bridge import Settings, create_app
+from chat_bridge.errors import APIError
+from chat_bridge.routing import HttpUpstream, http_upstream
+
+from .cli import invocation, resolve_command
+from .config import LaunchConfig, LauncherError
+
+
+def local_command(config):
+    args = argparse.Namespace(local=True, host=None, api_key=None, cors_origin=[], dry_run=False)
+    call = invocation(config, args)
+    executable, env = resolve_command(config, call)
+    return [executable, *call.argv[1:]], env
+
+
+class LauncherRouter:
+    def __init__(self, configs):
+        self.configs = {c.id: c for c in configs if c.bridge_port is not None}
+        self.child: asyncio.subprocess.Process | None = None
+        self.target: HttpUpstream | None = None
+        self.preset = None
+        self.users = 0
+        self.switching = False
+
+    async def list_models(self, fetch):
+        data = []
+        for config in self.configs.values():
+            try:
+                local_command(config)
+            except (LauncherError, OSError):
+                continue
+            model = {"id": config.id, "object": "model", "owned_by": "llm-launcher", "created": 0}
+            if config.context_length is not None:
+                model["context_length"] = config.context_length
+            if config.input_modalities is not None:
+                model["architecture"] = {"input_modalities": list(config.input_modalities)}
+            data.append(model)
+        return {"object": "list", "data": data}
+
+    async def stop(self):
+        with anyio.CancelScope(shield=True):
+            await self._stop()
+
+    async def _stop(self):
+        self.target = self.preset = None
+        if proc := self.child:
+            with suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(proc.wait(), timeout=10)
+            finally:
+                # A backend can leave workers behind even after its leader exits.
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                await proc.wait()
+                self.child = None
+
+    async def activate(self, config: LaunchConfig):
+        try:
+            argv, env = local_command(config)
+        except (LauncherError, OSError) as exc:
+            raise APIError("Preset is not installed or executable.", "model", status=503) from exc
+        await self.stop()
+        assert config.bridge_port is not None
+        url = f"http://127.0.0.1:{config.bridge_port}/v1"
+        try:
+            with socket.socket() as probe:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                probe.bind(("127.0.0.1", config.bridge_port))
+            with anyio.CancelScope(shield=True):
+                self.child = child = await asyncio.create_subprocess_exec(*argv, cwd=config.cwd, env=env, start_new_session=True)
+            async with httpx.AsyncClient(trust_env=False, timeout=2) as client, asyncio.timeout(300):
+                while child.returncode is None:
+                    try:
+                        reply = await client.get(url + "/models")
+                        if reply.is_success:
+                            item = reply.json()["data"][0]
+                            model = item["id"]
+                            loading = item.get("status", {}).get("value") == "loading"
+                            if isinstance(model, str) and model and not loading and child.returncode is None:
+                                self.target = http_upstream(config.bridge_handler, url, model)
+                                self.preset = config.id
+                                return
+                    except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
+                        pass
+                    await asyncio.sleep(0.25)
+            raise APIError("Backend exited before becoming ready.", status=503)
+        except (TimeoutError, OSError) as exc:
+            raise APIError("Backend failed to start; check its port and server logs.", status=503) from exc
+        finally:
+            if self.target is None:
+                await self.stop()
+
+    @asynccontextmanager
+    async def inspect(self):
+        target = self.target if self.child and self.child.returncode is None else None
+        if target:
+            self.users += 1
+        try:
+            yield target
+        finally:
+            if target:
+                self.users -= 1
+
+    @asynccontextmanager
+    async def acquire(self, model):
+        if not isinstance(model, str) or model not in self.configs:
+            raise APIError("Select a launcher preset from /v1/models.", "model", status=404)
+        if self.switching or self.users:
+            raise APIError("A backend request is already active.", status=409)
+        self.switching = True
+        try:
+            if model != self.preset or self.child is None or self.child.returncode is not None:
+                await self.activate(self.configs[model])
+        finally:
+            self.switching = False
+        async with self.inspect() as target:
+            if target is None:
+                raise APIError("Backend exited.", status=503)
+            yield target
+
+
+async def serve(configs, *, port):
+    router = LauncherRouter(configs)
+    app = create_app(Settings(api_key=os.getenv("CHAT_BRIDGE_API_KEY")), router=router)
+    bridge_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async with bridge_lifespan(app):
+            try:
+                yield
+            finally:
+                # Stop workers before uvicorn restores and re-raises the shutdown signal.
+                await router.stop()
+
+    app.router.lifespan_context = lifespan
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, proxy_headers=False))
+    await server.serve()

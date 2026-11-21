@@ -6,6 +6,12 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
 
+[project.optional-dependencies]
+bridge = ["chat-bridge"]
+
+[tool.uv.sources]
+chat-bridge = { path = "../chat-bridge", editable = true }
+
 [project.scripts]
 llm-launcher = "llm_launcher.cli:main"
 

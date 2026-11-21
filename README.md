@@ -1,6 +1,6 @@
 # llm-launcher
 
-Pick a local LLM preset and run its native server. The launcher changes to the preset's working directory and uses POSIX `exec`: Ctrl-C, signals, and exit status belong to the server. There is no permanent wrapper or API proxy. Python 3.12+, uv, Linux/POSIX; no runtime Python dependencies.
+Pick a local LLM preset and run its native server. The launcher changes to the preset's working directory and uses POSIX `exec`: Ctrl-C, signals, and exit status belong to the server. The default mode has no wrapper, API proxy, or runtime Python dependencies. Use `--bridge` for a persistent endpoint that serves presets on demand. Requires Python 3.12+, uv, and Linux/POSIX.
 
 ```sh
 cd ~/code/basalt-launcher
@@ -43,6 +43,33 @@ chat-bridge --profile generic --upstream http://127.0.0.1:8080/v1 --model swift-
 ```
 
 Frontends call the bridge at `http://127.0.0.1:8090/v1`. The bridge owns `previous_response_id` and replays the conversation to the backend. llamAmpere's native `/v1/responses` exists but rejects `previous_response_id`; it is not a substitute for the bridge's stateful route. For an authenticated backend, set `CHAT_BRIDGE_UPSTREAM_API_KEY` to the backend's key. That is separate from the key frontend clients use to call the bridge.
+
+### One bridge for all presets
+
+With the sibling `../chat-bridge` checkout, run:
+
+```sh
+uv run --locked --extra bridge llm-launcher --bridge
+curl http://127.0.0.1:8090/v1/models
+curl http://127.0.0.1:8090/v1/responses -H 'Content-Type: application/json' \
+  -d '{"model":"ai3-128k","input":"Hello"}'
+```
+
+This optional host binds to loopback. Set `CHAT_BRIDGE_API_KEY` for authenticated clients; backends use the launcher's `--local` settings. `--port` changes the bridge port and `--config` selects a preset overlay. The ordinary `llm-launcher` command still works without bridge dependencies.
+
+The catalog lists installed presets, not just the loaded model. Responses and Chat Completions accept preset IDs; the host maps them to the first native ID from the backend's `/v1/models` (single-model presets only). The first generation starts the backend and waits up to five minutes. Switching presets stops the owned process group; shutdown stops the last one. Use one host per GPU. Overlapping generations return HTTP 409; an occupied backend port is an error, not a request to adopt or stop an unrelated server. The bridge stays up across switches so a stored `previous_response_id` can reactivate its preset. Backend KV state does not survive switching.
+
+To opt another managed-network backend into discovery, set `bridge-port` to its **actual native listen port** and optionally `bridge-handler = "basalt"` (default `generic`). These fields can also be set per preset. They describe the server; they do not override its native port. Run the cross-project tests with `uv run --locked --extra bridge pytest`.
+
+A preset can declare its per-request context window and supported input kinds. The catalog exposes them as `context_length` and `architecture.input_modalities`, so clients such as Guestpass can configure the selected preset before it starts. Omit either field if unknown; use `["text"]` for a known text-only preset. These values are not inferred from the model name, native arguments, or backend defaults. `context-length` also defines `$context_length` for native arguments; if the backend has a separate run config, keep the declaration in sync with it.
+
+```toml
+[presets.my-vision-model]
+backend = "myserver"
+context-length = 32768
+input-modalities = ["text", "image"]
+args = ["--max-context", "$context_length"]
+```
 
 ## Add another backend or preset
 

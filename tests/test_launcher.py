@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from llm_launcher import cli
-from llm_launcher.config import configurations
+from llm_launcher.config import LauncherError, configurations
 
 
 def test_builtin_presets_preview_native_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
@@ -127,6 +127,34 @@ requires = ["$model"]
     ]
     assert cli.main(["ai3-128k", "--local"]) == 1
     assert "native arguments" in capsys.readouterr().err
+
+
+def test_builtin_catalog_metadata(tmp_path):
+    overlay = tmp_path / "empty.toml"
+    overlay.touch()
+    for config in configurations(overlay):
+        assert config.context_length == 131072, config.id
+        assert config.input_modalities == (("text",) if config.backend == "llamampere" else ("text", "image", "video")), config.id
+        if config.backend != "basalt":
+            flag = "-c" if config.backend == "llamampere" else "--max-context"
+            assert config.argv[config.argv.index(flag) + 1] == str(config.context_length)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "context-length = true",
+        "context-length = -1",
+        'input-modalities = "text"',
+        'input-modalities = ["image", "image"]',
+        'input-modalities = ["images"]',
+    ],
+)
+def test_invalid_catalog_metadata(tmp_path, field):
+    overlay = tmp_path / "bad.toml"
+    overlay.write_text(f'[presets.custom]\nbackend = "llamampere"\n{field}\n')
+    with pytest.raises(LauncherError, match=f"Invalid preset 'custom': {field.split()[0]}"):
+        configurations(overlay)
 
 
 def test_invalid_manifest_is_actionable(tmp_path: Path, capsys) -> None:
