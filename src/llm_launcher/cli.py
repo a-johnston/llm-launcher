@@ -160,32 +160,26 @@ def launch(config: LaunchConfig, call: Invocation) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Launch a native LLM server or serve presets through a local bridge.")
-    parser.add_argument("preset", nargs="?", help="skip the menu and launch this preset ID")
+    parser.add_argument("presets", metavar="PRESET", nargs="*", help="preset to launch, or preset allowlist for --bridge")
     parser.add_argument("--config", type=Path, help="use this TOML overlay instead of the default user presets file")
     parser.add_argument("--bridge", action="store_true", help="serve installed presets on demand through chat-bridge")
-    parser.add_argument("--port", type=int, help="loopback listen port for --bridge (default: 8090)")
+    parser.add_argument("--port", type=int, help="listen port for --bridge (default: 8090)")
     parser.add_argument("--list", action="store_true", help="list presets and file availability, then exit")
     parser.add_argument("--dry-run", action="store_true", help="preview the command without credentials or launching")
     parser.add_argument("--local", action="store_true", help="bind to 127.0.0.1 without an API key")
-    parser.add_argument("--host", help="override the backend's listen address")
-    parser.add_argument("--api-key", help="override the backend's API key environment variable")
+    parser.add_argument("--host", help="set the listen address of the backend (or bridge in --bridge mode)")
+    parser.add_argument("--api-key", help="set the client API key (overrides the serving endpoint's key environment variable)")
     parser.add_argument(
         "--cors-origin", action="append", default=[], metavar="ORIGIN", help="allow a browser origin (repeatable)"
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)
     if args.port is not None and not args.bridge:
         parser.error("--port requires --bridge")
-    if args.bridge and (
-        args.preset is not None
-        or args.list
-        or args.dry_run
-        or args.local
-        or args.host is not None
-        or args.api_key is not None
-        or args.cors_origin
-    ):
-        parser.error("--bridge accepts only --config and --port; clients select the preset by model ID")
+    if args.bridge and (args.list or args.dry_run):
+        parser.error("--bridge cannot be combined with --list or --dry-run")
+    if not args.bridge and len(args.presets) > 1:
+        parser.error("multiple presets require --bridge")
     if args.local and (args.host is not None or args.api_key is not None):
         parser.error("--local takes neither --host nor --api-key")
     try:
@@ -197,17 +191,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if exc.name not in {"chat_bridge", "anyio", "httpx", "uvicorn"}:
                     raise
                 raise LauncherError("--bridge needs the bridge extra; run: uv run --extra bridge llm-launcher --bridge") from exc
-            asyncio.run(serve(configs, port=8090 if args.port is None else args.port))
+            asyncio.run(serve(configs, args))
             return 0
         if args.list:
             print_configurations(configs)
             return 0
-        if args.preset is None:
+        if not args.presets:
             config = select_configuration(configs)
         else:
-            config = next((item for item in configs if item.id == args.preset), None)
+            preset = args.presets[0]
+            config = next((item for item in configs if item.id == preset), None)
             if config is None:
-                parser.error(f"unknown preset {args.preset!r}; use --list")
+                parser.error(f"unknown preset {preset!r}; use --list")
         if config is None:
             return 0
         call = invocation(config, args)

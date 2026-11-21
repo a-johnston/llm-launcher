@@ -164,6 +164,13 @@ def test_invalid_manifest_is_actionable(tmp_path: Path, capsys) -> None:
     assert "Invalid preset 'bad'" in capsys.readouterr().err
 
 
+def test_native_launch_rejects_multiple_presets(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["coder", "ai3-128k", "--dry-run"])
+    assert exc.value.code == 2
+    assert "multiple presets require --bridge" in capsys.readouterr().err
+
+
 def test_menu_selects_after_invalid_input(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     inputs = iter(("999", "1"))

@@ -55,7 +55,16 @@ curl http://127.0.0.1:8090/v1/responses -H 'Content-Type: application/json' \
   -d '{"model":"ai3-128k","input":"Hello"}'
 ```
 
-This optional host binds to loopback. Set `CHAT_BRIDGE_API_KEY` for authenticated clients; backends use the launcher's `--local` settings. `--port` changes the bridge port and `--config` selects a preset overlay. The ordinary `llm-launcher` command still works without bridge dependencies.
+Pass preset IDs to restrict both the catalog and generation requests for this run. An explicitly requested unknown, unavailable, or non-bridge preset is a startup error; no backend is loaded until a generation request arrives. Without IDs, all installed bridge-capable presets are offered. Native launch mode still takes at most one ID.
+
+For example, with `CHAT_BRIDGE_API_KEY` set in the environment:
+
+```sh
+uv run --locked --extra bridge llm-launcher --bridge ai3-128k ninfer-128k \
+  --host 0.0.0.0 --cors-origin https://chat.example.com
+```
+
+`--host`, `--port`, `--api-key`, and repeatable `--cors-origin` configure the **bridge**, not its backends. The default listen address is `127.0.0.1:8090`. Non-loopback binds and CORS require a client key: `--api-key` overrides `CHAT_BRIDGE_API_KEY` (prefer the environment to keep the key off the command line). `--local` explicitly selects loopback without a key, ignoring the environment key. Backends always use the launcher's `--local` settings. `--config` selects a preset overlay. Native launch mode needs no bridge dependencies.
 
 The catalog lists installed presets, not just the loaded model. Responses and Chat Completions accept preset IDs; the host maps them to the first native ID from the backend's `/v1/models` (single-model presets only). The first generation starts the backend and waits up to five minutes. Switching presets stops the owned process group; shutdown stops the last one. Use one host per GPU. Overlapping generations return HTTP 409; an occupied backend port is an error, not a request to adopt or stop an unrelated server. The bridge stays up across switches so a stored `previous_response_id` can reactivate its preset. Backend KV state does not survive switching.
 

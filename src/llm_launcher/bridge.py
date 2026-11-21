@@ -14,7 +14,7 @@ from chat_bridge import Settings, create_app
 from chat_bridge.errors import APIError
 from chat_bridge.routing import HttpUpstream, http_upstream
 
-from .cli import invocation, resolve_command
+from .cli import _loopback, invocation, resolve_command
 from .config import LaunchConfig, LauncherError
 
 
@@ -22,12 +22,28 @@ def local_command(config):
     args = argparse.Namespace(local=True, host=None, api_key=None, cors_origin=[], dry_run=False)
     call = invocation(config, args)
     executable, env = resolve_command(config, call)
+    env.pop("CHAT_BRIDGE_API_KEY", None)
     return [executable, *call.argv[1:]], env
 
 
 class LauncherRouter:
-    def __init__(self, configs):
-        self.configs = {c.id: c for c in configs if c.bridge_port is not None}
+    def __init__(self, configs, presets=()):
+        available = {c.id: c for c in configs}
+        if presets:
+            self.configs = {}
+            for preset in dict.fromkeys(presets):
+                if preset not in available:
+                    raise LauncherError(f"Unknown preset {preset!r}; use --list.")
+                config = available[preset]
+                if config.bridge_port is None:
+                    raise LauncherError(f"Preset {preset!r} has no bridge-port.")
+                try:
+                    local_command(config)
+                except (LauncherError, OSError) as exc:
+                    raise LauncherError(f"Preset {preset!r} unavailable: {exc}") from exc
+                self.configs[preset] = config
+        else:
+            self.configs = {c.id: c for c in configs if c.bridge_port is not None}
         self.child: asyncio.subprocess.Process | None = None
         self.target: HttpUpstream | None = None
         self.preset = None
@@ -133,9 +149,22 @@ class LauncherRouter:
             yield target
 
 
-async def serve(configs, *, port):
-    router = LauncherRouter(configs)
-    app = create_app(Settings(api_key=os.getenv("CHAT_BRIDGE_API_KEY")), router=router)
+async def serve(configs, args):
+    host = args.host if args.host is not None else "127.0.0.1"
+    port = 8090 if args.port is None else args.port
+    key = args.api_key if args.api_key is not None else os.getenv("CHAT_BRIDGE_API_KEY")
+    if args.local:
+        key = None
+    if args.cors_origin and not key:
+        raise LauncherError("Bridge CORS requires --api-key or CHAT_BRIDGE_API_KEY.")
+    try:
+        settings = Settings(api_key=key, cors_origins=tuple(args.cors_origin))
+    except ValueError as exc:
+        raise LauncherError(str(exc)) from exc
+    if not settings.api_key and not _loopback(host):
+        raise LauncherError("Non-loopback bridge binds require --api-key or CHAT_BRIDGE_API_KEY.")
+    router = LauncherRouter(configs, args.presets)
+    app = create_app(settings, router=router)
     bridge_lifespan = app.router.lifespan_context
 
     @asynccontextmanager
@@ -148,5 +177,5 @@ async def serve(configs, *, port):
                 await router.stop()
 
     app.router.lifespan_context = lifespan
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, proxy_headers=False))
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, proxy_headers=False))
     await server.serve()

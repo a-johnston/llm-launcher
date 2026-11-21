@@ -2,7 +2,7 @@ import asyncio
 import socket
 import sys
 from dataclasses import replace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -39,10 +39,60 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), Server).serve_forever()
 def test_bridge_flag(monkeypatch, tmp_path, options, port):
     overlay = tmp_path / "presets.toml"
     overlay.touch()
-    serve = AsyncMock()
-    monkeypatch.setattr(bridge, "serve", serve)
+    server = Mock(serve=AsyncMock())
+    factory = Mock(return_value=server)
+    monkeypatch.setattr(bridge.uvicorn, "Server", factory)
     assert cli.main(["--bridge", "--config", str(overlay), *options]) == 0
-    serve.assert_awaited_once_with(cli.configurations(overlay), port=port)
+    config = factory.call_args.args[0]
+    assert (config.host, config.port) == ("127.0.0.1", port)
+    server.serve.assert_awaited_once()
+
+
+def test_bridge_network_and_allowlist(tmp_path, monkeypatch):
+    a = LaunchConfig("a", "test", "A", tmp_path, (sys.executable,), network=Network("--host"), bridge_port=8080)
+    monkeypatch.setattr(cli, "configurations", lambda _: [a, replace(a, id="b"), replace(a, id="c")])
+    monkeypatch.setenv("CHAT_BRIDGE_API_KEY", "env-key")
+    server = Mock(return_value=Mock(serve=AsyncMock()))
+    monkeypatch.setattr(bridge.uvicorn, "Server", server)
+    assert cli.main(["a", "--bridge", "c", "--host", "0.0.0.0", "--api-key", "cli-key", "--cors-origin", "https://ui.test"]) == 0
+    config = server.call_args.args[0]
+    assert config.host == "0.0.0.0"
+    argv, env = bridge.local_command(a)
+    assert argv[-2:] == ["--host", "127.0.0.1"] and "CHAT_BRIDGE_API_KEY" not in env
+
+    async def exercise():
+        app = config.app
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://bridge") as client,
+        ):
+            assert (await client.get("/v1/models", headers={"Authorization": "Bearer env-key"})).status_code == 401
+            client.headers.update({"Authorization": "Bearer cli-key", "Origin": "https://ui.test"})
+            reply = await client.get("/v1/models")
+            assert reply.headers["access-control-allow-origin"] == "https://ui.test"
+            assert [item["id"] for item in reply.json()["data"]] == ["a", "c"]
+            denied = await client.post("/v1/responses", json={"model": "b", "input": "hello"})
+            assert denied.status_code == 404
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--host", "0.0.0.0"], "Non-loopback"),
+        (["--cors-origin", "*"], "Bridge CORS requires"),
+        (["unknown"], "Unknown preset"),
+        (["noport"], "no bridge-port"),
+        (["absent"], "unavailable"),
+    ],
+)
+def test_invalid_bridge_startup(tmp_path, monkeypatch, capsys, options, message):
+    a = LaunchConfig("noport", "test", "A", tmp_path, ("./missing-server",), network=Network("--host"))
+    monkeypatch.setattr(cli, "configurations", lambda _: [a, replace(a, id="absent", bridge_port=8080)])
+    monkeypatch.delenv("CHAT_BRIDGE_API_KEY", raising=False)
+    assert cli.main(["--bridge", *options]) == 1
+    assert message in capsys.readouterr().err
 
 
 def test_switch_resume_and_busy_port(tmp_path):
