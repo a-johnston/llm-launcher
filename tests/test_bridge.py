@@ -135,8 +135,15 @@ def test_switch_resume_and_busy_port(tmp_path):
             assert "architecture" not in models[0] and "context_length" not in models[0]
             assert models[1]["context_length"] == 32768
             assert models[1]["architecture"]["input_modalities"] == ["text", "image"]
-            assert "reasoning" not in models[0]
-            assert models[1]["reasoning"] == {"efforts": ["none", "medium"], "default": "medium"}
+            assert models[0]["name"] == "A" and "reasoning" not in models[0]
+            assert models[0]["supported_parameters"] == ["max_tokens"]
+            assert models[1]["reasoning"] == {
+                "supported_efforts": ["medium", "none"],
+                "default_effort": "medium",
+                "default_enabled": True,
+                "mandatory": False,
+            }
+            assert models[1]["supported_parameters"] == ["max_tokens", "reasoning_effort"]
             assert (await client.get("/v1/status")).json() == {"status": "idle"}
             unknown = await client.post("/v1/responses", json={"model": "b", "input": "x", "reasoning": {"effort": "high"}})
             assert unknown.status_code == 400 and "none, medium" in unknown.json()["error"]["message"]

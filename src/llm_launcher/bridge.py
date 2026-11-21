@@ -15,7 +15,7 @@ from chat_bridge.errors import APIError
 from chat_bridge.routing import HttpUpstream, Reasoning, http_upstream
 
 from .cli import _loopback, invocation, resolve_command
-from .config import LaunchConfig, LauncherError
+from .config import EFFORTS, LaunchConfig, LauncherError
 
 
 def local_command(config):
@@ -64,13 +64,23 @@ class LauncherRouter:
                 local_command(config)
             except (LauncherError, OSError):
                 continue
-            model = {"id": config.id, "object": "model", "owned_by": "llm-launcher", "created": 0}
+            # OpenRouter's model-list fields, where the launcher knows them.
+            model = {"id": config.id, "name": config.title, "object": "model", "owned_by": "llm-launcher", "created": 0}
             if config.context_length is not None:
                 model["context_length"] = config.context_length
             if config.input_modalities is not None:
                 model["architecture"] = {"input_modalities": list(config.input_modalities)}
+            # Only the request fields the bridge itself handles; the backend may accept more.
+            model["supported_parameters"] = ["max_tokens"]
             if efforts := config.reasoning:
-                model["reasoning"] = {"efforts": list(efforts.levels), "default": efforts.default}
+                thinks = efforts.default != "none"
+                model["reasoning"] = {
+                    "supported_efforts": [effort for effort in reversed(EFFORTS) if effort in efforts.levels],
+                    "default_effort": efforts.default if thinks else None,
+                    "default_enabled": thinks,
+                    "mandatory": "none" not in efforts.levels,
+                }
+                model["supported_parameters"].append("reasoning_effort")
             data.append(model)
         return {"object": "list", "data": data}
 
