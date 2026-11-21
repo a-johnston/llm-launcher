@@ -47,10 +47,15 @@ host-flag = "--host"
 api-key-env = "NINFER_API_KEY"
 api-key-flag = "--api-key"
 
+# Reasoning efforts offered through the bridge. Every included model has the Qwen3.8 template: thinking off, or low
+# (brief thinking), medium (no effort instruction) and xhigh (the template's default when it thinks). Basalt and NInfer
+# take these names as reasoning_effort; llamAmpere also needs thinking switched on per request (see ai3-128k).
+
 # Basalt speed ranges from 1K, 4K, 32K and 72K context (2026-11-13; see README).
 [presets.coder]
 context-length = 131072
 input-modalities = ["text", "image", "video"]
+reasoning = { default = "medium", levels = ["none", "low", "medium", "xhigh"] }
 backend = "basalt"
 title = "GSQ-RCO Coder IQ1_M (wright802 pack) 128K"
 description = "23.4 GiB, 174-186 tok/s"
@@ -60,6 +65,7 @@ values.config = "basalt-coder-128k.json"
 [presets.exl3-166]
 context-length = 131072
 input-modalities = ["text", "image", "video"]
+reasoning = { default = "medium", levels = ["none", "low", "medium", "xhigh"] }
 backend = "basalt"
 title = "turboderp EXL3 1.66 bpw, Q6_K dense, 512 experts"
 description = "22.7 GiB, 288-322 tok/s"
@@ -69,6 +75,7 @@ values.config = "basalt-e166q6k.json"
 [presets.gyro-coder]
 context-length = 131072
 input-modalities = ["text", "image", "video"]
+reasoning = { default = "medium", levels = ["none", "low", "medium", "xhigh"] }
 backend = "basalt"
 title = "Gyro-Coder TQ2_0, 256 experts"
 description = "14.9 GiB, 222-236 tok/s"
@@ -78,6 +85,7 @@ values.config = "basalt-gyro-coder-128k.json"
 [presets.gyro-coder-l]
 context-length = 131072
 input-modalities = ["text", "image", "video"]
+reasoning = { default = "medium", levels = ["none", "low", "medium", "xhigh"] }
 backend = "basalt"
 title = "Gyro-Coder-L v1.2 TQ3_0, 512 experts"
 description = "22.6 GiB, 166-187 tok/s"
@@ -87,6 +95,7 @@ values.config = "basalt-gyro-coder-l-128k.json"
 [presets.gyro-s]
 context-length = 131072
 input-modalities = ["text", "image", "video"]
+reasoning = { default = "medium", levels = ["none", "low", "medium", "xhigh"] }
 backend = "basalt"
 title = "Gyro-S TQ1_0, 512 experts"
 description = "24.0 GiB, 286-310 tok/s"
@@ -96,6 +105,7 @@ values.config = "basalt-gyro-s-128k.json"
 [presets.swift-e3d6s]
 context-length = 131072
 input-modalities = ["text", "image", "video"]
+reasoning = { default = "medium", levels = ["none", "low", "medium", "xhigh"] }
 backend = "basalt"
 title = "Swift 1.5 coder-256, EXL3 3 bpw experts / 6 bpw dense, session calibration"
 description = "21.3 GiB, 193-210 tok/s"
@@ -122,6 +132,14 @@ args = [
     "--spec-draft-n-max", "4", "--spec-draft-p-min", "0", "--spec-draft-ubatch", "64",
 ]
 
+# The bridge always sends one of these levels; --reasoning off only sets the default for native launches.
+[presets.ai3-128k.reasoning]
+default = "medium"
+levels.none = { chat_template_kwargs = { enable_thinking = false } }
+levels.low = { chat_template_kwargs = { enable_thinking = true, reasoning_effort = "low" } }
+levels.medium = { chat_template_kwargs = { enable_thinking = true, reasoning_effort = "medium" } }
+levels.xhigh = { chat_template_kwargs = { enable_thinking = true, reasoning_effort = "xhigh" } }
+
 # DFlash2 block drafter (trained on stock Qwen3.8-27B; 2048-token draft window) in place of MTP. HermiHg's Q2_K_S-MIX
 # (535 MiB) leaves room for -ub 1024 at 128K: 403 MiB minimum free in a 4-turn 100K->125K soak. z-lab's Q4_K_M needs
 # -ub 512 (113 MiB free, 100K prefill 50.0 s vs 43.0 s) for about 3% more decode.
@@ -146,9 +164,18 @@ args = [
     "--spec-draft-n-max", "7", "--spec-draft-p-min", "0", "--spec-draft-ubatch", "64",
 ]
 
+# The bridge always sends one of these levels; --reasoning off only sets the default for native launches.
+[presets.ai3-128k-dflash.reasoning]
+default = "medium"
+levels.none = { chat_template_kwargs = { enable_thinking = false } }
+levels.low = { chat_template_kwargs = { enable_thinking = true, reasoning_effort = "low" } }
+levels.medium = { chat_template_kwargs = { enable_thinking = true, reasoning_effort = "medium" } }
+levels.xhigh = { chat_template_kwargs = { enable_thinking = true, reasoning_effort = "xhigh" } }
+
 [presets.ninfer-128k]
 context-length = 131072
 input-modalities = ["text", "image", "video"]
+reasoning = { default = "medium", levels = ["none", "low", "medium", "xhigh"] }
 backend = "ninfer"
 title = "NInfer Qwen3.8-27B 128K Vision"
 description = "RTX 5080, Q4 KV, MTP-3, one slot; OpenAI/Anthropic :8091"

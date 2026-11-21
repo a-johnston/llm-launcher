@@ -12,7 +12,7 @@ import httpx
 import uvicorn
 from chat_bridge import Settings, create_app
 from chat_bridge.errors import APIError
-from chat_bridge.routing import HttpUpstream, http_upstream
+from chat_bridge.routing import HttpUpstream, Reasoning, http_upstream
 
 from .cli import _loopback, invocation, resolve_command
 from .config import LaunchConfig, LauncherError
@@ -44,6 +44,13 @@ class LauncherRouter:
                 self.configs[preset] = config
         else:
             self.configs = {c.id: c for c in configs if c.bridge_port is not None}
+        self.efforts = {}
+        for config in self.configs.values():
+            if efforts := config.reasoning:
+                try:
+                    self.efforts[config.id] = Reasoning(efforts.levels, efforts.default)
+                except ValueError as exc:
+                    raise LauncherError(f"Invalid preset {config.id!r}: {exc}") from exc
         self.child: asyncio.subprocess.Process | None = None
         self.target: HttpUpstream | None = None
         self.preset = None
@@ -62,6 +69,8 @@ class LauncherRouter:
                 model["context_length"] = config.context_length
             if config.input_modalities is not None:
                 model["architecture"] = {"input_modalities": list(config.input_modalities)}
+            if efforts := config.reasoning:
+                model["reasoning"] = {"efforts": list(efforts.levels), "default": efforts.default}
             data.append(model)
         return {"object": "list", "data": data}
 
@@ -119,6 +128,9 @@ class LauncherRouter:
         finally:
             if self.target is None:
                 await self.stop()
+
+    def reasoning(self, model):
+        return self.efforts.get(model) if isinstance(model, str) else None
 
     @asynccontextmanager
     async def inspect(self):

@@ -80,6 +80,28 @@ input-modalities = ["text", "image"]
 args = ["--max-context", "$context_length"]
 ```
 
+### Reasoning efforts
+
+The bridge gives every backend the same effort names: `none`, `low`, `medium`, `high`, and `xhigh`. A preset lists the ones its model can tell apart and says what each one means natively. The catalog shows them as `reasoning.efforts` and `reasoning.default`. Clients select a level with `reasoning.effort` (Responses) or `reasoning_effort` (Chat Completions). A request that names no level gets the default, and the Responses reply reports the level it used. An effort the preset doesn't list returns HTTP 400 before any backend starts or switches.
+
+`levels` is either an array of names the backend takes as `reasoning_effort`, or a table. In the table, each level is a native `reasoning_effort` string or a table of native request fields:
+
+```toml
+[presets.my-model]
+backend = "myserver"
+reasoning = { default = "medium", levels = ["none", "low", "medium", "high"] }
+
+[presets.my-other-model.reasoning]
+default = "medium"
+levels.none = { chat_template_kwargs = { enable_thinking = false } }
+levels.medium = { chat_template_kwargs = { enable_thinking = true } }
+levels.high = { chat_template_kwargs = { enable_thinking = true }, thinking_budget_tokens = 16384 }
+```
+
+Every included preset runs a Qwen3.8 template. Each one offers `none`, `low`, `medium` (the default), and `xhigh`, which is the template's strongest level. The template has no separate `high`. Basalt and NInfer take these names as they are. The ai3 presets launch llamAmpere with `--reasoning off`, so their levels switch thinking on per request; `--reasoning off` still sets the default for native launches. The template adds the effort to the first system message, except for `medium` and `none`. So switching between `none` and `medium` keeps the backend's cached prompt, but switching to or from `low` or `xhigh` reprocesses the whole conversation.
+
+Like `context-length`, levels are declared, not detected; keep them in sync with the model's template. A level can't set fields the bridge manages or translates, such as `max_tokens`, `temperature`, or `tools`. `backend_options` (or a Chat Completions request's own fields) can add keys to a level's objects, such as another `chat_template_kwargs` entry, but can't change the level's own keys. `reasoning` can also be set on a backend, for presets that don't set their own. Without it, the client's effort is forwarded unchanged.
+
 ## Add another backend or preset
 
 Put TOML in `~/.config/llm-launcher/presets.toml` (or under `$XDG_CONFIG_HOME`); `--config FILE` selects an alternate overlay. Definitions add to the built-ins or replace an entire backend or preset with the same ID. No Python code is needed for another executable:

@@ -14,6 +14,18 @@ class LauncherError(Exception):
     """An actionable launch or configuration failure."""
 
 
+# Public reasoning efforts, weakest first. A preset maps the ones its model can tell apart.
+EFFORTS = ("none", "low", "medium", "high", "xhigh")
+
+
+@dataclass(frozen=True)
+class Efforts:
+    """A preset's reasoning efforts: the native Chat Completions fields the bridge sends for each."""
+
+    default: str
+    levels: dict[str, dict[str, Any]]
+
+
 @dataclass(frozen=True)
 class Network:
     host_flag: str
@@ -42,6 +54,7 @@ class LaunchConfig:
     bridge_handler: str = "generic"
     context_length: int | None = None
     input_modalities: tuple[str, ...] | None = None
+    reasoning: Efforts | None = None
 
     def missing_files(self) -> tuple[Path, ...]:
         required = list(self.requires)
@@ -70,6 +83,34 @@ def _load_manifest(path: Path) -> dict[str, Any]:
             return tomllib.load(stream)
     except (OSError, ValueError) as error:
         raise LauncherError(f"Cannot load presets from {path}: {error}") from error
+
+
+def _efforts(value: Any) -> Efforts:
+    """`levels` is an array of efforts forwarded by name, or a table of effort -> native
+    reasoning_effort string or table of request fields."""
+    if not isinstance(value, dict) or value.keys() - {"default", "levels"}:
+        raise ValueError("reasoning must be a table with default and levels")
+    levels = value.get("levels")
+    if not isinstance(levels, list | dict) or not levels:
+        raise ValueError("reasoning.levels must be a nonempty array or table")
+    if unknown := [name for name in levels if name not in EFFORTS]:
+        raise ValueError(f"reasoning effort {unknown[0]!r} is not one of {', '.join(EFFORTS)}")
+    if isinstance(levels, list):
+        if len(set(levels)) != len(levels):
+            raise ValueError("reasoning.levels repeats an effort")
+        levels = {name: name for name in levels}
+    if not isinstance(value.get("default"), str) or value["default"] not in levels:
+        raise ValueError("reasoning.default must name one of its levels")
+    native = {}
+    for name in EFFORTS:  # canonical order, whatever the order in the file
+        if name in levels:
+            fields = levels[name]
+            if isinstance(fields, str):
+                fields = {"reasoning_effort": fields}
+            if not isinstance(fields, dict):
+                raise ValueError(f"reasoning.levels.{name} must be a string or table")
+            native[name] = fields
+    return Efforts(value["default"], native)
 
 
 def _manifest_config(
@@ -111,12 +152,14 @@ def _manifest_config(
     port = entry.get("bridge-port", backend.get("bridge-port"))
     if port is not None and (type(port) is not int or not 1 <= port <= 65535 or network is None):
         raise ValueError("bridge-port requires a valid port and managed network settings")
+    reasoning = entry.get("reasoning", backend.get("reasoning"))
     handler = entry.get("bridge-handler", backend.get("bridge-handler", "generic"))
     if handler not in ("generic", "basalt", "ninfer"):
         raise ValueError("unknown bridge-handler")
     return LaunchConfig(
         context_length=context_length,
         input_modalities=tuple(modalities) if modalities is not None else None,
+        reasoning=_efforts(reasoning) if reasoning is not None else None,
         bridge_port=port,
         bridge_handler=handler,
         id=id_,

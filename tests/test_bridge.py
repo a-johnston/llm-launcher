@@ -1,4 +1,5 @@
 import asyncio
+import json
 import socket
 import sys
 from dataclasses import replace
@@ -14,7 +15,7 @@ from chat_bridge.errors import APIError
 
 from llm_launcher import bridge, cli
 from llm_launcher.bridge import LauncherRouter
-from llm_launcher.config import LaunchConfig, Network
+from llm_launcher.config import Efforts, LaunchConfig, LauncherError, Network
 
 SERVER = """
 import json, sys
@@ -30,7 +31,7 @@ class Server(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         assert body["model"] == "native"
         self.reply({"model": "native", "choices": [{"index": 0, "finish_reason": "stop",
-            "message": {"role": "assistant", "content": str(len(body["messages"]))}}]})
+            "message": {"role": "assistant", "content": json.dumps([len(body["messages"]), body.get("chat_template_kwargs")])}}]})
 HTTPServer(("127.0.0.1", int(sys.argv[1])), Server).serve_forever()
 """
 
@@ -95,6 +96,15 @@ def test_invalid_bridge_startup(tmp_path, monkeypatch, capsys, options, message)
     assert message in capsys.readouterr().err
 
 
+def test_reasoning_levels_checked_at_startup(tmp_path):
+    efforts = Efforts("low", {"low": {"max_tokens": 64}})
+    a = LaunchConfig(
+        "a", "test", "A", tmp_path, (sys.executable,), network=Network("--host"), bridge_port=8080, reasoning=efforts
+    )
+    with pytest.raises(LauncherError, match="Invalid preset 'a': reasoning level 'low' cannot set max_tokens"):
+        LauncherRouter([a])
+
+
 def test_switch_resume_and_busy_port(tmp_path):
     script = tmp_path / "backend.py"
     script.write_text(SERVER)
@@ -104,9 +114,15 @@ def test_switch_resume_and_busy_port(tmp_path):
     a = LaunchConfig(
         "a", "test", "A", tmp_path, (sys.executable, str(script), str(port)), network=Network("--host"), bridge_port=port
     )
-    router = LauncherRouter(
-        [a, replace(a, id="b", bridge_handler="basalt", context_length=32768, input_modalities=("text", "image"))]
+    thinking = Efforts(
+        "medium",
+        {
+            "none": {"chat_template_kwargs": {"enable_thinking": False}},
+            "medium": {"chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "medium"}},
+        },
     )
+    b = replace(a, id="b", bridge_handler="basalt", context_length=32768, input_modalities=("text", "image"), reasoning=thinking)
+    router = LauncherRouter([a, b])
     app = create_app(router=router)
 
     async def exercise():
@@ -119,7 +135,11 @@ def test_switch_resume_and_busy_port(tmp_path):
             assert "architecture" not in models[0] and "context_length" not in models[0]
             assert models[1]["context_length"] == 32768
             assert models[1]["architecture"]["input_modalities"] == ["text", "image"]
+            assert "reasoning" not in models[0]
+            assert models[1]["reasoning"] == {"efforts": ["none", "medium"], "default": "medium"}
             assert (await client.get("/v1/status")).json() == {"status": "idle"}
+            unknown = await client.post("/v1/responses", json={"model": "b", "input": "x", "reasoning": {"effort": "high"}})
+            assert unknown.status_code == 400 and "none, medium" in unknown.json()["error"]["message"]
             assert router.child is None
             try:
                 first = (await client.post("/v1/responses", json={"model": "a", "input": "hello"})).json()
@@ -127,6 +147,11 @@ def test_switch_resume_and_busy_port(tmp_path):
                 child = router.child
                 chat = await client.post("/v1/chat/completions", json={"model": "b", "messages": []})
                 assert chat.json()["model"] == "b"
+                kwargs = {"enable_thinking": True, "reasoning_effort": "medium"}
+                assert json.loads(chat.json()["choices"][0]["message"]["content"]) == [0, kwargs]
+                off = await client.post("/v1/responses", json={"model": "b", "input": "x", "reasoning": {"effort": "none"}})
+                assert off.json()["reasoning"] == {"effort": "none"}
+                assert json.loads(off.json()["output"][-1]["content"][0]["text"]) == [1, {"enable_thinking": False}]
                 assert child is not None and child.returncode is not None
                 assert (await client.get("/props")).json()["bridge"]["tool_media"] == "tool_message"
                 async with router.acquire("b"):
@@ -135,7 +160,7 @@ def test_switch_resume_and_busy_port(tmp_path):
                             pytest.fail("switched during active lease")
                 resumed = await client.post("/v1/responses", json={"previous_response_id": first["id"], "input": "again"})
                 assert resumed.json()["model"] == "a"
-                assert resumed.json()["output"][-1]["content"][0]["text"] == "3"
+                assert json.loads(resumed.json()["output"][-1]["content"][0]["text"]) == [3, None]
             finally:
                 await router.stop()
             with socket.socket() as occupied:

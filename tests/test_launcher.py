@@ -138,6 +138,16 @@ def test_builtin_catalog_metadata(tmp_path):
         if config.backend != "basalt":
             flag = "-c" if config.backend == "llamampere" else "--max-context"
             assert config.argv[config.argv.index(flag) + 1] == str(config.context_length)
+        # Every included model has the Qwen3.8 template's thinking switch and low/medium/xhigh efforts.
+        assert config.reasoning is not None, config.id
+        assert config.reasoning.default == "medium", config.id
+        assert list(config.reasoning.levels) == ["none", "low", "medium", "xhigh"], config.id
+        for effort, native in config.reasoning.levels.items():
+            if config.backend == "llamampere":
+                switch = {"enable_thinking": effort != "none"} | ({"reasoning_effort": effort} if effort != "none" else {})
+                assert native == {"chat_template_kwargs": switch}, config.id
+            else:
+                assert native == {"reasoning_effort": effort}, config.id
 
 
 @pytest.mark.parametrize(
@@ -148,6 +158,13 @@ def test_builtin_catalog_metadata(tmp_path):
         'input-modalities = "text"',
         'input-modalities = ["image", "image"]',
         'input-modalities = ["images"]',
+        'reasoning = "medium"',
+        'reasoning = { default = "low", levels = ["low"], budget = 1 }',
+        'reasoning = { default = "low", levels = [] }',
+        'reasoning = { default = "max", levels = ["low", "max"] }',
+        'reasoning = { default = "low", levels = ["low", "low"] }',
+        'reasoning = { levels = ["low"] }',
+        'reasoning = { default = "low", levels = { low = 1 } }',
     ],
 )
 def test_invalid_catalog_metadata(tmp_path, field):
@@ -155,6 +172,19 @@ def test_invalid_catalog_metadata(tmp_path, field):
     overlay.write_text(f'[presets.custom]\nbackend = "llamampere"\n{field}\n')
     with pytest.raises(LauncherError, match=f"Invalid preset 'custom': {field.split()[0]}"):
         configurations(overlay)
+
+
+def test_reasoning_levels_in_canonical_order(tmp_path):
+    overlay = tmp_path / "custom.toml"
+    overlay.write_text(
+        '[presets.custom]\nbackend = "llamampere"\n'
+        '[presets.custom.reasoning]\ndefault = "low"\n'
+        'levels.high = { reasoning_budget = 8192 }\nlevels.low = "brief"\n'
+    )
+    config = next(c for c in configurations(overlay) if c.id == "custom")
+    assert config.reasoning is not None
+    assert config.reasoning.levels == {"low": {"reasoning_effort": "brief"}, "high": {"reasoning_budget": 8192}}
+    assert list(config.reasoning.levels) == ["low", "high"]
 
 
 def test_invalid_manifest_is_actionable(tmp_path: Path, capsys) -> None:
