@@ -134,7 +134,7 @@ def test_builtin_catalog_metadata(tmp_path):
     overlay = tmp_path / "empty.toml"
     overlay.touch()
     # Inkling 2 Mini: text only, its own context per pack, and its template's effort names (default high)
-    inkling = {"inkling2-292": 98304, "inkling2-226": 131072}
+    inkling = {"inkling2-292": 131072, "inkling2-226": 131072}
     for config in configurations(overlay):
         if config.id in inkling:
             assert config.backend == "basalt", config.id

@@ -112,19 +112,19 @@ description = "21.3 GiB, 193-210 tok/s"
 note = "Own quant of the Swift fine-tune, calibrated on agent sessions"
 values.config = "basalt-swift-e3d6s-128k.json"
 
-# Inkling 2 Mini (thinkingmachines/Inkling-2-Mini) on the basalt `inkling2` build: every expert on the card, fp16 KV, one
-# slot, text only. Its template takes the effort names as they are and defaults to high (0.9) when none is sent; at none
+# Inkling 2 Mini (thinkingmachines/Inkling-2-Mini) on the basalt `inkling2` build: every expert on the card, the token
+# embedding in host memory, fp16 KV, one slot, text only. Its template takes the effort names as they are and defaults to high (0.9) when none is sent; at none
 # (effort 0) the model still thinks briefly, as its card says reasoning cannot be switched off. Decode
 # from basalt-bench's conv fixture (1.2K tokens, 2026-11-21); prompt about 800-850 tok/s at 4-16K.
 [presets.inkling2-292]
-context-length = 98304
+context-length = 131072
 input-modalities = ["text"]
 reasoning = { default = "high", levels = ["none", "low", "medium", "high", "xhigh"] }
 backend = "basalt"
-title = "Inkling 2 Mini, SAGE REXL3 2.92 bpw, 96K"
-description = "10.0 GiB, 148 tok/s at 1K"
-note = "KLD 0.030 to BF16 (wikitext); 128K does not fit beside it"
-values.config = "basalt-inkling2-rexl3-292-96k.json"
+title = "Inkling 2 Mini, SAGE REXL3 2.92 bpw, 128K"
+description = "10.0 GiB, 146 tok/s at 1K, 100 at 64K"
+note = "KLD 0.030 to BF16 (wikitext); 0.7 GiB of VRAM spare at 128K"
+values.config = "basalt-inkling2-rexl3-292-128k.json"
 
 [presets.inkling2-226]
 context-length = 131072
@@ -132,7 +132,7 @@ input-modalities = ["text"]
 reasoning = { default = "high", levels = ["none", "low", "medium", "high", "xhigh"] }
 backend = "basalt"
 title = "Inkling 2 Mini, SAGE REXL3 2.26 bpw, 128K"
-description = "8.3 GiB, 152 tok/s at 1K"
+description = "8.3 GiB, 150 tok/s at 1K"
 note = "KLD 0.075 to BF16 (wikitext): 2.5x the 2.92 pack's"
 values.config = "basalt-inkling2-rexl3-226-128k.json"
 
