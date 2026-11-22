@@ -115,27 +115,28 @@ values.config = "basalt-swift-e3d6s-128k.json"
 # Inkling 2 Mini (thinkingmachines/Inkling-2-Mini) on the basalt `inkling2` build: every expert on the card, the token
 # embedding in host memory, fp16 KV, one slot, text only. Its template takes the effort names as they are and defaults to high (0.9) when none is sent; at none
 # (effort 0) the model still thinks briefly, as its card says reasoning cannot be switched off. Decode
-# from basalt-bench's conv fixture (1.2K tokens, 2026-11-21); prompt about 1,310 tok/s at 4K, 1,170 at 16K, 840 at 64K
-# (2026-11-22). The 2.92 pack carries the official DSpark drafter (and prompt lookup), which fits 96K, not 128K.
+# from basalt-bench's conv fixture (1.2K tokens, 2026-11-21); prompt (2.92 bpw) about 1,305 tok/s at 4K, 1,215 at 16K, 980 at 64K
+# (2026-11-22). Both packs carry the official DSpark drafter (and prompt lookup) at 128K: the 2.26 pack's drafter attends
+# every position; on the 2.92 pack its full-attention layer keeps the last 28K positions, all that fits beside the rest.
 [presets.inkling2-292]
-context-length = 98304
+context-length = 131072
 input-modalities = ["text"]
 reasoning = { default = "high", levels = ["none", "low", "medium", "high", "xhigh"] }
 backend = "basalt"
-title = "Inkling 2 Mini, SAGE REXL3 2.92 bpw, 96K, DSpark drafter"
-description = "10.5 GiB, 146 tok/s plain; drafted 170-240 on fresh text, 360-420 repeating the prompt"
-note = "KLD 0.030 to BF16 (wikitext); the same text as without the drafter; 15.2 GB VRAM in use at 96K"
-values.config = "basalt-inkling2-rexl3-292-dspark-96k.json"
+title = "Inkling 2 Mini, SAGE REXL3 2.92 bpw, 128K, DSpark drafter"
+description = "10.5 GiB, 146 tok/s plain; drafted 160-340 on the bench fixtures, 115 at 100K deep"
+note = "KLD 0.030 to BF16 (wikitext); the same text as without the drafter; its drafter sees the last 28K positions"
+values.config = "basalt-inkling2-rexl3-292-dspark-128k.json"
 
 [presets.inkling2-226]
 context-length = 131072
 input-modalities = ["text"]
 reasoning = { default = "high", levels = ["none", "low", "medium", "high", "xhigh"] }
 backend = "basalt"
-title = "Inkling 2 Mini, SAGE REXL3 2.26 bpw, 128K"
-description = "8.3 GiB, 150 tok/s at 1K"
-note = "KLD 0.075 to BF16 (wikitext): 2.5x the 2.92 pack's"
-values.config = "basalt-inkling2-rexl3-226-128k.json"
+title = "Inkling 2 Mini, SAGE REXL3 2.26 bpw, 128K, DSpark drafter"
+description = "8.7 GiB, 150 tok/s plain; drafted 170-375 on the bench fixtures, 131 at 100K deep"
+note = "KLD 0.075 to BF16 (wikitext): 2.5x the 2.92 pack's; the same text as without the drafter"
+values.config = "basalt-inkling2-rexl3-226-dspark-128k.json"
 
 [presets.ai3-128k]
 context-length = 131072
