@@ -18,7 +18,8 @@ def test_builtin_presets_preview_native_commands(tmp_path: Path, monkeypatch: py
         monkeypatch.delenv(key, raising=False)
     assert cli.main(["--list"]) == 0
     listed = capsys.readouterr().out
-    for name in ("coder", "exl3-166", "gyro-coder", "gyro-coder-l", "gyro-s", "swift-e3d6s", "ai3-128k", "ninfer-128k"):
+    for name in ("coder", "exl3-166", "gyro-coder", "gyro-coder-l", "gyro-s", "swift-e3d6s", "inkling2-292", "inkling2-226",
+                 "ai3-128k", "ninfer-128k"):
         assert f"{name} :: " in listed
 
     assert cli.main(["coder", "--dry-run", "--cors-origin", "http://a", "--cors-origin", "https://b"]) == 0
@@ -132,13 +133,22 @@ requires = ["$model"]
 def test_builtin_catalog_metadata(tmp_path):
     overlay = tmp_path / "empty.toml"
     overlay.touch()
+    # Inkling 2 Mini: text only, its own context per pack, and its template's effort names (default high)
+    inkling = {"inkling2-292": 98304, "inkling2-226": 131072}
     for config in configurations(overlay):
+        if config.id in inkling:
+            assert config.backend == "basalt", config.id
+            assert config.context_length == inkling[config.id], config.id
+            assert config.input_modalities == ("text",), config.id
+            assert config.reasoning is not None and config.reasoning.default == "high", config.id
+            assert config.reasoning.levels == {e: {"reasoning_effort": e} for e in ("none", "low", "medium", "high", "xhigh")}, config.id
+            continue
         assert config.context_length == 131072, config.id
         assert config.input_modalities == (("text",) if config.backend == "llamampere" else ("text", "image", "video")), config.id
         if config.backend != "basalt":
             flag = "-c" if config.backend == "llamampere" else "--max-context"
             assert config.argv[config.argv.index(flag) + 1] == str(config.context_length)
-        # Every included model has the Qwen3.8 template's thinking switch and low/medium/xhigh efforts.
+        # Every other included model has the Qwen3.8 template's thinking switch and low/medium/xhigh efforts.
         assert config.reasoning is not None, config.id
         assert config.reasoning.default == "medium", config.id
         assert list(config.reasoning.levels) == ["none", "low", "medium", "xhigh"], config.id
