@@ -115,16 +115,17 @@ values.config = "basalt-swift-e3d6s-128k.json"
 # Inkling 2 Mini (thinkingmachines/Inkling-2-Mini) on the basalt `inkling2` build: every expert on the card, the token
 # embedding in host memory, fp16 KV, one slot, text only. Its template takes the effort names as they are and defaults to high (0.9) when none is sent; at none
 # (effort 0) the model still thinks briefly, as its card says reasoning cannot be switched off. Decode
-# from basalt-bench's conv fixture (1.2K tokens, 2026-11-21); prompt about 800-850 tok/s at 4-16K.
+# from basalt-bench's conv fixture (1.2K tokens, 2026-11-21); prompt about 1,310 tok/s at 4K, 1,170 at 16K, 840 at 64K
+# (2026-11-22). The 2.92 pack carries the official DSpark drafter (and prompt lookup), which fits 96K, not 128K.
 [presets.inkling2-292]
-context-length = 131072
+context-length = 98304
 input-modalities = ["text"]
 reasoning = { default = "high", levels = ["none", "low", "medium", "high", "xhigh"] }
 backend = "basalt"
-title = "Inkling 2 Mini, SAGE REXL3 2.92 bpw, 128K"
-description = "10.0 GiB, 146 tok/s at 1K, 100 at 64K"
-note = "KLD 0.030 to BF16 (wikitext); 0.7 GiB of VRAM spare at 128K"
-values.config = "basalt-inkling2-rexl3-292-128k.json"
+title = "Inkling 2 Mini, SAGE REXL3 2.92 bpw, 96K, DSpark drafter"
+description = "10.5 GiB, 146 tok/s plain; drafted 170-240 on fresh text, 360-420 repeating the prompt"
+note = "KLD 0.030 to BF16 (wikitext); the same text as without the drafter; 15.2 GB VRAM in use at 96K"
+values.config = "basalt-inkling2-rexl3-292-dspark-96k.json"
 
 [presets.inkling2-226]
 context-length = 131072
