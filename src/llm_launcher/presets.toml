@@ -117,15 +117,16 @@ values.config = "basalt-swift-e3d6s-128k.json"
 # (effort 0) the model still thinks briefly, as its card says reasoning cannot be switched off. Decode
 # from basalt-bench's conv fixture (1.2K tokens, 2026-11-21); prompt (2.92 bpw) about 1,305 tok/s at 4K, 1,215 at 16K, 980 at 64K
 # (2026-11-22). Both packs carry the official DSpark drafter (and prompt lookup) at 128K: the 2.26 pack's drafter attends
-# every position; on the 2.92 pack its full-attention layer keeps the last 28K positions, all that fits beside the rest.
+# every position; on the 2.92 pack its full-attention layer keeps the last 88K positions, all that fits beside the rest
+# (its checkpoints then copy out at once, a few ms a turn).
 [presets.inkling2-292]
 context-length = 131072
 input-modalities = ["text"]
 reasoning = { default = "high", levels = ["none", "low", "medium", "high", "xhigh"] }
 backend = "basalt"
 title = "Inkling 2 Mini, SAGE REXL3 2.92 bpw, 128K, DSpark drafter"
-description = "10.5 GiB, 146 tok/s plain; drafted 160-340 on the bench fixtures, 115 at 100K deep"
-note = "KLD 0.030 to BF16 (wikitext); the same text as without the drafter; its drafter sees the last 28K positions"
+description = "10.5 GiB, 146 tok/s plain; drafted 160-340 on the bench fixtures, 189 at 40K deep, 115 at 100K"
+note = "KLD 0.030 to BF16 (wikitext); the same text as without the drafter; its drafter sees the last 88K positions"
 values.config = "basalt-inkling2-rexl3-292-dspark-128k.json"
 
 [presets.inkling2-226]
