@@ -112,8 +112,9 @@ description = "21.3 GiB, 193-210 tok/s"
 note = "Own quant of the Swift fine-tune, calibrated on agent sessions"
 values.config = "basalt-swift-e3d6s-128k.json"
 
-# Inkling 2 Mini (thinkingmachines/Inkling-2-Mini) on the basalt `inkling2` build: every expert on the card, the token
-# embedding in host memory, fp16 KV, one slot, text only. Its template takes the effort names as they are and defaults to high (0.9) when none is sent; at none
+# Inkling 2 Mini (thinkingmachines/Inkling-2-Mini) on the basalt `inkling2` branch, which runs it two ways. The REXL3 packs
+# go to its own `inkling2x` backend: every expert on the card, the token embedding in host memory, fp16 KV, one slot, text
+# only. The official NVFP4-DQ8 pack goes to upstream's `inkling2` backend (below). Its template takes the effort names as they are and defaults to high (0.9) when none is sent; at none
 # (effort 0) the model still thinks briefly, as its card says reasoning cannot be switched off. Decode
 # from basalt-bench's conv fixture (1.2K tokens, 2026-11-21); prompt (2.92 bpw) about 1,305 tok/s at 4K, 1,215 at 16K, 980 at 64K
 # (2026-11-22). Both packs carry the official DSpark drafter (and prompt lookup) at 128K: the 2.26 pack's drafter attends
@@ -138,6 +139,21 @@ title = "Inkling 2 Mini, SAGE REXL3 2.26 bpw, 128K, DSpark drafter"
 description = "8.7 GiB, 150 tok/s plain; drafted 170-375 on the bench fixtures, 131 at 100K deep"
 note = "KLD 0.075 to BF16 (wikitext): 2.5x the 2.92 pack's; the same text as without the drafter"
 values.config = "basalt-inkling2-rexl3-226-dspark-128k.json"
+
+# The official pack (jesdga/Inkling-2-Mini-Basalt, 19.7 GB) on upstream's `inkling2` backend: it does not fit the card,
+# so the least routed experts sit in RAM and the CPU computes them (1,521 of 3,072 at 128K with fp8 KV; about 74% of
+# decode lookups stay on the card). fp8 KV leaves room for about 460 more experts on the card than fp16, and decodes
+# about 20% faster at 128K (KLD 0.0027 -> 0.0038, 20-chunk gate). basalt-bench at 128K, RTX 5080 (2026-11-22): conv 152,
+# struct 171, prose 147 tok/s; prompts 6,309 tok/s at 16K, 5,262 at 64K. --vision dynamic keeps no card memory at rest.
+[presets.inkling2-nvfp4]
+context-length = 131072
+input-modalities = ["text", "image"]
+reasoning = { default = "high", levels = ["none", "low", "medium", "high", "xhigh"] }
+backend = "basalt"
+title = "Inkling 2 Mini, official NVFP4-DQ8 pack, 128K, fp8 KV, DSpark drafter, images"
+description = "19.7 GB, experts partly in RAM on the CPU; 147-171 tok/s on the bench fixtures, prompts 5,300-6,300 tok/s"
+note = "KLD 0.004 to BF16 (wikitext, fp8 KV): about 8x below the 2.92 pack's; upstream's inkling2 backend"
+values.config = "basalt-inkling2-nvfp4-128k.json"
 
 [presets.ai3-128k]
 context-length = 131072
