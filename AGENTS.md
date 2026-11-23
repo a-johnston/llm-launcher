@@ -33,7 +33,8 @@ build engines or download models. Usage, the preset format and the bridge are in
 | Basalt packs, run configs and their cards | `~/.local/share/basalt/models/`: `README.md` indexes the packs, `ENGINE.md` describes the engine build, `<pack>/MODEL_CARD.md` documents each pack |
 | KLD gate bases | `~/.local/share/basalt/gate/` |
 | Basalt (the fork) | `~/code/basalt`, with its own `AGENTS.md` and `CONTRIBUTING.md` |
-| llamAmpere, NInfer | `~/code/llamAmpere` (models under `models/`), `~/code/ninfer-5080` |
+| llamAmpere and its models | `~/code/llamAmpere`; cards beside the preset models in `models/ai3/` and `models/dflash2/` |
+| NInfer and its model | `~/code/ninfer-5080`; card in `model/` |
 | Strata's depth bench | `~/code/Strata/tools/depth_bench.py` |
 | Backend and model evaluations | `docs/investigations/` (format in the README) |
 | Downloads | `~/.cache/huggingface/hub` |
@@ -75,8 +76,8 @@ order. Another backend follows the same order with its own tools.
 
 ## Model cards
 
-Each pack a preset runs has a `MODEL_CARD.md` beside it, written so that someone can rebuild the pack from it, or follow
-the same process for a new revision or a similar model. Sections, in order:
+Every model file a preset runs, on any backend, has a `MODEL_CARD.md` beside it. It is written so that someone can
+rebuild the file from it, or follow the same process for a new revision or a similar model. Sections, in order:
 
 - **Title and one paragraph:** what it is, whose weights, when it was packed, which backend runs it.
 - **Files:** name, size (bytes and GiB), SHA-256, and section digests when the file was changed in place.
@@ -89,8 +90,10 @@ the same process for a new revision or a similar model. Sections, in order:
 - **When upstream changes:** what to redo for a new revision of the source or a new base model, and what can break.
 - **License.**
 
-A pack downloaded ready-made gets local notes instead (as `wright802-coder` and `inkling2-nvfp4-dq8` have): the download
-command with its revision, the hash check, what was measured here, and how to update it.
+A file downloaded ready-made gets local notes instead: the download command with its revision, the hash check, the
+publisher's recipe as far as it is known, what was measured here, and how to update it. Examples are the Basalt packs
+`wright802-coder` and `inkling2-nvfp4-dq8`, llamAmpere's AI3 GGUF and DFlash2 drafter, and NInfer's
+`qwen3_8_27b.ninfer`. Measurements can point to an investigation in `docs/investigations/` rather than repeat it.
 
 ## Retiring a preset
 
