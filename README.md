@@ -3,7 +3,7 @@
 Pick a local LLM preset and run its native server. The launcher changes to the preset's working directory and uses POSIX `exec`: Ctrl-C, signals, and exit status belong to the server. The default mode has no wrapper, API proxy, or runtime Python dependencies. Use `--bridge` for a persistent endpoint that serves presets on demand. Requires Python 3.12+, uv, and Linux/POSIX.
 
 ```sh
-cd ~/code/basalt-launcher
+cd ~/code/llm-launcher
 uv run --locked llm-launcher --list
 uv run --locked llm-launcher ai3-128k --dry-run
 uv run --locked llm-launcher ai3-128k --local
@@ -22,7 +22,7 @@ Leave out the preset ID for the numbered menu. To install the new command, use `
 | `inkling2-292`, `inkling2-226` | Basalt (`inkling2` branch, its `inkling2x` backend), Inkling 2 Mini SAGE REXL3 packs at 2.92 bpw and 2.26 bpw, 128K, with the official DSpark drafter and prompt lookup, every expert on the card (the token embedding in host memory), fp16 KV, one slot, text only. Port **8091**; use the model ID returned by `/v1/models`. |
 | `inkling2-nvfp4` | Basalt (`inkling2` branch, upstream's `inkling2` backend), the official Inkling 2 Mini NVFP4-DQ8 pack (`jesdga/Inkling-2-Mini-Basalt`), 128K, fp8 KV, the DSpark drafter, images (`--vision dynamic`). The least routed experts run on the CPU from RAM: slower decode than the REXL3 packs, much faster prompts and closer to the release. Port **8091**; use the model ID returned by `/v1/models`. |
 
-The list includes each backend and marks missing model/config files. Launcher commands pass native arguments without shell interpretation. Basalt still reads its own JSON; its relative model and profile paths are evaluated from the models directory. Its binary (`BASALT_BIN`) and server Python (`BASALT_PYTHON`) default to paths in `~/code/basalt`, using the local `exl3` build for the EXL3 and Gyro packs. Override the other binaries with `LLAMAMPERE_BIN` or `NINFER_BIN`. The launcher does not build, install, or download models or engines. Stop one server before switching presets on the same GPU.
+The list includes each backend and marks missing model/config files. Launcher commands pass native arguments without shell interpretation. Basalt still reads its own JSON; its relative model and profile paths are evaluated from the models directory. Its binary (`BASALT_BIN`) and server Python (`BASALT_PYTHON`) default to paths in `~/code/basalt`: the local fork's `inkling2` build, which every Basalt preset runs (described in `~/.local/share/basalt/models/ENGINE.md`; each pack's production is in its `MODEL_CARD.md` there). Override the other binaries with `LLAMAMPERE_BIN` or `NINFER_BIN`. The launcher does not build, install, or download models or engines. Stop one server before switching presets on the same GPU.
 
 Menu timings are workload-specific, not a cross-backend ranking. Basalt's ranges were measured on 2026-11-13 at 1K, 4K, 32K, and 72K prompt depths (C++ context, 640 generated code tokens, four runs each). The AI3 notes summarize the 2026-11-17 RTX 5080 tuning runs (single slot, greedy, prompt reuse disabled except in the multi-turn soak); see the [investigation](docs/investigations/qwen38-27b-swift-atx-rtx5080.md#rtx-5080-tuning-november-17-evening). The launch presets allow reuse so chat turns can keep their common prompt prefix.
 
