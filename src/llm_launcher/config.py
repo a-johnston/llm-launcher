@@ -4,7 +4,6 @@ import json
 import os
 import tomllib
 from dataclasses import dataclass, field
-from importlib.resources import files
 from pathlib import Path
 from string import Template
 from typing import Any
@@ -113,9 +112,7 @@ def _efforts(value: Any) -> Efforts:
     return Efforts(value["default"], native)
 
 
-def _manifest_config(
-    id_: str, entry: dict[str, Any], backend: dict[str, Any], backend_dir: Path, preset_dir: Path
-) -> LaunchConfig:
+def _manifest_config(id_: str, entry: dict[str, Any], backend: dict[str, Any], base: Path) -> LaunchConfig:
     variables = {
         **{key: os.environ.get(key) or default for key, default in backend.get("paths", {}).items()},
         **entry.get("values", {}),
@@ -140,7 +137,7 @@ def _manifest_config(
     def expand(value: str) -> str:
         return os.path.expanduser(Template(value).substitute(variables))
 
-    cwd = preset_dir / expand(entry["cwd"]) if "cwd" in entry else backend_dir / expand(backend.get("cwd", "."))
+    cwd = base / expand(entry.get("cwd", backend.get("cwd", ".")))
     argv = tuple(map(expand, backend["argv"] + entry.get("args", [])))
     if not argv or not argv[0]:
         raise ValueError("backend needs a nonempty argv")
@@ -177,27 +174,26 @@ def _manifest_config(
     )
 
 
+def presets_path() -> Path:
+    """The user's presets file."""
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "llm-launcher/presets.toml"
+
+
 def configurations(path: Path | None = None) -> tuple[LaunchConfig, ...]:
-    """Starting from built-in presets, overlay user definitions by ID."""
-    builtin = tomllib.loads(files("llm_launcher").joinpath("presets.toml").read_text())
-    user = path or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "llm-launcher/presets.toml"
-    manifests = [(builtin, Path.cwd())]
-    if path is not None or user.exists():
-        user = user.expanduser().absolute()
-        manifests.append((_load_manifest(user), user.parent))
-    backends: dict[str, tuple[dict[str, Any], Path]] = {}
-    presets: dict[str, tuple[dict[str, Any], Path]] = {}
-    try:
-        for source, location in manifests:
-            backends.update({key: (value, location) for key, value in source.get("backends", {}).items()})
-            presets.update({key: (value, location) for key, value in source.get("presets", {}).items()})
-    except AttributeError as error:
-        raise LauncherError("The presets and backends sections must be TOML tables") from error
+    """The presets of a presets file, by default the user's. Relative paths in it are evaluated beside the file."""
+    path = (path or presets_path()).expanduser().absolute()
+    if not path.exists():
+        raise LauncherError(
+            f"No presets file at {path}. Start from examples/presets.toml in the llm-launcher repository, or pass --config FILE."
+        )
+    manifest = _load_manifest(path)
+    backends, presets = manifest.get("backends", {}), manifest.get("presets", {})
+    if not isinstance(backends, dict) or not isinstance(presets, dict):
+        raise LauncherError("The presets and backends sections must be TOML tables")
     result = []
-    for id_, (entry, preset_dir) in sorted(presets.items()):
+    for id_, entry in sorted(presets.items()):
         try:
-            backend, backend_dir = backends[entry["backend"]]
-            result.append(_manifest_config(id_, entry, backend, backend_dir, preset_dir))
+            result.append(_manifest_config(id_, entry, backends[entry["backend"]], path.parent))
         except (AttributeError, KeyError, TypeError, ValueError) as error:
             raise LauncherError(f"Invalid preset {id_!r}: {error}") from error
     return tuple(result)

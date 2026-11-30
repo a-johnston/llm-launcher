@@ -161,7 +161,7 @@ def launch(config: LaunchConfig, call: Invocation) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Launch a native LLM server or serve presets through a local bridge.")
     parser.add_argument("presets", metavar="PRESET", nargs="*", help="preset to launch, or preset allowlist for --bridge")
-    parser.add_argument("--config", type=Path, help="use this TOML overlay instead of the default user presets file")
+    parser.add_argument("--config", type=Path, help="read presets from this file instead of ~/.config/llm-launcher/presets.toml")
     parser.add_argument("--bridge", action="store_true", help="serve installed presets on demand through chat-bridge")
     parser.add_argument("--port", type=int, help="listen port for --bridge (default: 8090)")
     parser.add_argument("--list", action="store_true", help="list presets and file availability, then exit")

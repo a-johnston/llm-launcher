@@ -1,7 +1,7 @@
 [project]
 name = "llm-launcher"
-version = "0.2.0"
-description = "Personal native launch presets for local LLM servers"
+version = "0.3.0"
+description = "Start local LLM servers from TOML presets, natively or on demand behind chat-bridge"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
@@ -10,7 +10,7 @@ dependencies = []
 bridge = ["chat-bridge"]
 
 [tool.uv.sources]
-chat-bridge = { path = "../chat-bridge", editable = true }
+chat-bridge = { git = "https://github.com/a-johnston/chat-bridge" }
 
 [project.scripts]
 llm-launcher = "llm_launcher.cli:main"

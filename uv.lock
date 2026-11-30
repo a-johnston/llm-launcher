@@ -80,30 +80,13 @@ wheels = [
 [[package]]
 name = "chat-bridge"
 version = "0.1.0"
-source = { editable = "../chat-bridge" }
+source = { git = "https://github.com/a-johnston/chat-bridge#3dc749a3490ae34242a541e8767ef6b3a7ce825c" }
 dependencies = [
     { name = "anyio" },
     { name = "backports-zstd", marker = "python_full_version < '3.14'" },
     { name = "httpx" },
     { name = "starlette" },
     { name = "uvicorn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "anyio", specifier = ">=4,<5" },
-    { name = "backports-zstd", marker = "python_full_version < '3.14'", specifier = ">=1.0" },
-    { name = "httpx", specifier = ">=0.27,<1" },
-    { name = "starlette", specifier = ">=0.40,<1" },
-    { name = "uvicorn", specifier = ">=0.30,<1" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "openai", specifier = ">=1.60" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pytest-asyncio", specifier = ">=0.24" },
-    { name = "ruff", specifier = ">=0.9" },
 ]
 
 [[package]]
@@ -181,7 +164,7 @@ wheels = [
 
 [[package]]
 name = "llm-launcher"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -198,7 +181,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "chat-bridge", marker = "extra == 'bridge'", editable = "../chat-bridge" }]
+requires-dist = [{ name = "chat-bridge", marker = "extra == 'bridge'", git = "https://github.com/a-johnston/chat-bridge" }]
 provides-extras = ["bridge"]
 
 [package.metadata.requires-dev]
