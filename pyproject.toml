@@ -3,6 +3,8 @@ name = "llm-launcher"
 version = "0.3.0"
 description = "Start local LLM servers from TOML presets, natively or on demand behind chat-bridge"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = []
 

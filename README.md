@@ -133,3 +133,7 @@ uv run --locked ty check .
 Tests exercise command previews, the example presets, credentials, and POSIX handoff using a fake executable, and the bridge against a fake server. They do not start a GPU workload. Without the `bridge` extra, the bridge tests are skipped.
 
 To test against a local chat-bridge checkout instead of the locked commit, add `--with-editable ../chat-bridge` to `uv run`. `uv lock --upgrade-package chat-bridge` moves the lock to chat-bridge's latest commit.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE).
