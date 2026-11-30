@@ -29,6 +29,7 @@ Menu timings are workload-specific, not a cross-backend ranking. Basalt's ranges
 ## Model and backend investigations
 
 - [Swift Qwen3.8-27B ATX AI3 and AI2 on RTX 5080](docs/investigations/qwen38-27b-swift-atx-rtx5080.md) — training and calibration sources, NInfer comparison, KV choices, long-context fit, and coding/concurrency samples.
+- [NariQ and Bonsai 2.5 quants of Qwen3.8-27B on RTX 5080](docs/investigations/qwen38-27b-nariq-bonsai25-rtx5080.md) — KLD on wikitext and on pi sessions, the NariQ GPU hang, Bonsai agent tasks next to AI3, and the llamAmpere fix Bonsai needs.
 
 Keep new cards under `docs/investigations/`. Lead with which preset or workload the findings support, then separate publisher claims from local measurements. Record the tested artifact, backend, hardware, and workload, and link the evidence where available; leave raw logs and model files out of the repo.
 
