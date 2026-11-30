@@ -54,6 +54,7 @@ class LauncherRouter:
         self.child: asyncio.subprocess.Process | None = None
         self.target: HttpUpstream | None = None
         self.preset = None
+        self.loading = None  # the preset being started
         self.users = 0
         self.switching = False
 
@@ -81,8 +82,17 @@ class LauncherRouter:
                     "mandatory": "none" not in efforts.levels,
                 }
                 model["supported_parameters"].append("reasoning_effort")
+            # llama.cpp router mode's status: a client can tell a request waiting on a load.
+            model["status"] = {"value": self.status(config.id)}
             data.append(model)
         return {"object": "list", "data": data}
+
+    def status(self, preset):
+        if preset == self.loading:
+            return "loading"
+        if preset == self.preset and self.child is not None and self.child.returncode is None:
+            return "loaded"
+        return "unloaded"
 
     async def stop(self):
         with anyio.CancelScope(shield=True):
@@ -162,9 +172,11 @@ class LauncherRouter:
         self.switching = True
         try:
             if model != self.preset or self.child is None or self.child.returncode is not None:
+                self.loading = model
                 await self.activate(self.configs[model])
         finally:
             self.switching = False
+            self.loading = None
         async with self.inspect() as target:
             if target is None:
                 raise APIError("Backend exited.", status=503)

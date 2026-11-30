@@ -144,6 +144,11 @@ def test_switch_resume_and_busy_port(tmp_path):
                 "mandatory": False,
             }
             assert models[1]["supported_parameters"] == ["max_tokens", "reasoning_effort"]
+
+            async def statuses():
+                return [m["status"]["value"] for m in (await client.get("/v1/models")).json()["data"]]
+
+            assert await statuses() == ["unloaded", "unloaded"]
             assert (await client.get("/v1/status")).json() == {"status": "idle"}
             unknown = await client.post("/v1/responses", json={"model": "b", "input": "x", "reasoning": {"effort": "high"}})
             assert unknown.status_code == 400 and "none, medium" in unknown.json()["error"]["message"]
@@ -152,7 +157,15 @@ def test_switch_resume_and_busy_port(tmp_path):
                 first = (await client.post("/v1/responses", json={"model": "a", "input": "hello"})).json()
                 assert first["model"] == "a"
                 child = router.child
-                chat = await client.post("/v1/chat/completions", json={"model": "b", "messages": []})
+                assert await statuses() == ["loaded", "unloaded"]
+                switch = asyncio.create_task(client.post("/v1/chat/completions", json={"model": "b", "messages": []}))
+                seen = []
+                while not switch.done():
+                    seen.append(await statuses())
+                    await asyncio.sleep(0.01)
+                assert ["unloaded", "loading"] in seen
+                assert await statuses() == ["unloaded", "loaded"]
+                chat = await switch
                 assert chat.json()["model"] == "b"
                 kwargs = {"enable_thinking": True, "reasoning_effort": "medium"}
                 assert json.loads(chat.json()["choices"][0]["message"]["content"]) == [0, kwargs]
