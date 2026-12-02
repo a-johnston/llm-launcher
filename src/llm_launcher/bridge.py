@@ -36,7 +36,7 @@ class LauncherRouter:
                     raise LauncherError(f"Unknown preset {preset!r}; use --list.")
                 config = available[preset]
                 if config.bridge_port is None:
-                    raise LauncherError(f"Preset {preset!r} has no bridge-port.")
+                    raise LauncherError(f"Preset {preset!r} has no network.port for the bridge.")
                 try:
                     local_command(config)
                 except (LauncherError, OSError) as exc:

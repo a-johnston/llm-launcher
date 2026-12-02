@@ -24,24 +24,28 @@ def test_native_process_replacement(tmp_path: Path, mode: str) -> None:
         "sys.exit(37)\n"
     )
     engine.chmod(0o755)
-    manifest = tmp_path / "presets.toml"
-    manifest.write_text(f'''
-[backends.demo]
-cwd = "working dir"
-argv = ["./fake engine", "serve"]
-env.TEST_BACKEND_SETTING = "default"
-[backends.demo.network]
-host-flag = "--bind"
-default-host = "0.0.0.0"
-api-key-env = "TEST_SERVER_KEY"
-{'api-key-flag = "--secret"' if mode == "flag" else ""}
-[presets.test]
-backend = "demo"
-args = ["$model", "--capacity", "512"]
-values.model = "{model}"
-requires = ["$model"]
-env.TEST_BACKEND_SETTING = "preset setting"
-''')
+    manifest = tmp_path / "presets.yaml"
+    manifest.write_text(f"""\
+backends:
+  demo:
+    cwd: working dir
+    argv: [./fake engine, serve, $model]
+    env: {{TEST_BACKEND_SETTING: default}}
+    requires: [$model]
+    network:
+      host-flag: --bind
+      default-host: 0.0.0.0
+      port-flag: --port
+      port: 8765
+      api-key-env: TEST_SERVER_KEY
+      {"api-key-flag: --secret" if mode == "flag" else ""}
+presets:
+  test:
+    backend: demo
+    extra-args: [--capacity, '512']
+    values: {{model: {model}}}
+    env: {{TEST_BACKEND_SETTING: preset setting}}
+""")
     flags = ["--local"] if mode == "local" else ["--api-key", "override-secret"] if mode == "override" else []
     args = [sys.executable, "-m", "llm_launcher", "--config", str(manifest), "test", *flags]
     with subprocess.Popen(
@@ -52,7 +56,16 @@ env.TEST_BACKEND_SETTING = "preset setting"
         *preview, payload = stdout.splitlines()
         assert "env-secret" not in "\n".join(preview) and "override-secret" not in "\n".join(preview)
         result = json.loads(payload)
-        expected_args = ["serve", model, "--capacity", "512", "--bind", "127.0.0.1" if mode == "local" else "0.0.0.0"]
+        expected_args = [
+            "serve",
+            model,
+            "--capacity",
+            "512",
+            "--port",
+            "8765",
+            "--bind",
+            "127.0.0.1" if mode == "local" else "0.0.0.0",
+        ]
         if mode == "flag":
             expected_args.extend(["--secret", "env-secret"])
         assert result == {

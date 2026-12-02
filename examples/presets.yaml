@@ -1,0 +1,80 @@
+# Copy to ~/.config/llm-launcher/presets.yaml (or pass --config) and set your own paths and models.
+# The tests read this file, so a change here may need one there.
+backends:
+  basalt:
+    bridge-handler: basalt
+    cwd: ~/models/basalt
+    argv: [$BASALT_BIN, serve, --config, $config, --python, $BASALT_PYTHON]
+    executables: [$BASALT_PYTHON]
+    basalt-config: $config  # check the run JSON and the assets it names
+    env-defaults:
+      BASALT_BIN: ~/bin/basalt
+      BASALT_PYTHON: python
+    network:
+      host-flag: --host
+      port: 8091  # Basalt's run JSON sets the actual port; keep this in sync
+      api-key-env: BASALT_API_KEY
+      api-key-flag: --api-key
+      cors-flag: --cors-origin
+
+  llama-server:
+    cwd: ~/models
+    argv: [$LLAMA_SERVER_BIN, -m, $model, -c, $context_length, -ngl, '99']
+    requires: [$model]
+    env-defaults:
+      LLAMA_SERVER_BIN: llama-server  # a name without a slash is looked up on PATH
+    network:
+      host-flag: --host
+      port-flag: --port
+      port: 8080
+      api-key-env: LLAMA_API_KEY  # llama-server reads the key from its environment
+      cors-flag: --cors-origins
+      cors-join: ','
+
+  ninfer:
+    bridge-handler: ninfer
+    cwd: ~/models/ninfer
+    argv: [$NINFER_BIN, $model, --max-context, $context_length]
+    requires: [$model]
+    env-defaults:
+      NINFER_BIN: ~/bin/ninfer-serve
+    network:
+      host-flag: --host
+      port-flag: --port
+      port: 8091
+      api-key-env: NINFER_API_KEY
+      api-key-flag: --api-key
+
+presets:
+  basalt-model:
+    backend: basalt
+    title: A Basalt pack, 128K
+    description: Text only, one slot
+    context-length: 131072  # catalog declaration; keep in sync with the run JSON
+    input-modalities: [text]
+    values: {config: basalt-my-model-128k.json}
+    reasoning:
+      default: medium
+      levels: [none, low, medium, high]
+
+  llama-model:
+    backend: llama-server
+    title: A GGUF on llama-server, 32K
+    context-length: 32768
+    input-modalities: [text]
+    values: {model: my-model.gguf}
+    reasoning:
+      default: medium
+      levels:
+        none:
+          chat_template_kwargs: {enable_thinking: false}
+        medium:
+          chat_template_kwargs: {enable_thinking: true}
+
+  ninfer-model:
+    backend: ninfer
+    title: NInfer, 64K, images
+    context-length: 65536
+    input-modalities: [text, image]
+    values: {model: my-model.ninfer}
+    extra-args: [--vision, --cors]  # NInfer's CORS switch takes no origins

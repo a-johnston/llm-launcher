@@ -51,6 +51,8 @@ def invocation(config: LaunchConfig, args: argparse.Namespace) -> Invocation:
 
     host = "127.0.0.1" if args.local else args.host or network.default_host
     tail = [network.host_flag, host]
+    if network.port_flag is not None:
+        tail[:0] = [network.port_flag, str(network.port)]
     result.argv.extend(tail)
     result.preview_argv.extend(tail)
     key_env = network.api_key_env
@@ -92,7 +94,7 @@ def _executable(value: str, cwd: Path, env: dict[str, str]) -> str:
     candidate = str(cwd / value) if "/" in value else value
     if executable := shutil.which(candidate, path=path):
         return executable
-    raise LauncherError(f"Executable not found or not executable: {candidate}. Check the backend's argv or paths.")
+    raise LauncherError(f"Executable not found or not executable: {candidate}. Check the backend's argv or env-defaults.")
 
 
 def highlight(text: str) -> str:
@@ -161,7 +163,7 @@ def launch(config: LaunchConfig, call: Invocation) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Launch a native LLM server or serve presets through a local bridge.")
     parser.add_argument("presets", metavar="PRESET", nargs="*", help="preset to launch, or preset allowlist for --bridge")
-    parser.add_argument("--config", type=Path, help="read presets from this file instead of ~/.config/llm-launcher/presets.toml")
+    parser.add_argument("--config", type=Path, help="read presets from this file instead of the default presets.yaml")
     parser.add_argument("--bridge", action="store_true", help="serve installed presets on demand through chat-bridge")
     parser.add_argument("--port", type=int, help="listen port for --bridge (default: 8090)")
     parser.add_argument("--list", action="store_true", help="list presets and file availability, then exit")

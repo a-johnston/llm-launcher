@@ -1,0 +1,216 @@
+# Local PC config, ported from 8096eb9^:src/llm_launcher/presets.toml.
+# Copy to ~/.config/llm-launcher/presets.yaml on the PC. API keys are read from the environment.
+backends:
+  basalt:
+    bridge-handler: basalt
+    cwd: ~/.local/share/basalt/models
+    argv: [$BASALT_BIN, serve, --config, $config, --python, $BASALT_PYTHON]
+    executables: [$BASALT_PYTHON]
+    basalt-config: $config
+    env-defaults:
+      BASALT_BIN: ~/code/basalt/bin/basalt
+      BASALT_PYTHON: ~/code/basalt/.venv/bin/python
+    network:
+      port: 8091  # The run JSONs set this port.
+      default-host: 0.0.0.0
+      host-flag: --host
+      api-key-env: BASALT_API_KEY
+      api-key-flag: --api-key
+      cors-flag: --cors-origin
+
+  llamampere:
+    cwd: ~/code/llamAmpere
+    env-defaults:
+      LLAMAMPERE_BIN: ~/code/llamAmpere/build-rtx5080/bin/llama-server
+    requires: [$model]
+    # AI+ decode launch shape 4x8: +1.7–2.7% decode on the RTX 5080 over the sm_86 default 4x6.
+    env: {GGML_CUDA_AI23_MMVR_CFG: 4x8}
+    # --reasoning off is the native-launch default; the bridge sends the request's effort.
+    argv: [
+      $LLAMAMPERE_BIN, -m, $model, --alias, swift-ai3, --no-webui,
+      -c, $context_length, --parallel, '1', --fit, 'off', -ngl, '99', -b, '2048', -ub, '1024',
+      -fa, 'on', -ctk, turbo6, -ctv, turbo6, --kv-gpu-tokens, '0',
+      --override-tensor, token_embd.weight=CPU, --no-context-shift, --cache-ram, '0', --no-cache-disk,
+      --cache-prompt, --reasoning, 'off', --no-spec-mb-mtp,
+    ]
+    network:
+      port: 8080
+      port-flag: --port
+      default-host: 0.0.0.0
+      host-flag: --host
+      api-key-env: LLAMA_API_KEY
+      cors-flag: --cors-origins
+      cors-join: ','
+
+  ninfer:
+    bridge-handler: ninfer
+    cwd: ~/code/ninfer-5080
+    env-defaults:
+      NINFER_BIN: ~/code/ninfer-5080/build/apps/ninfer-serve
+    requires: [$model]
+    argv: [
+      $NINFER_BIN, $model, --model-id, $model_id, --max-context, $context_length,
+      --kv-capacity, $context_length, --prefill-chunk, '1792', --kv-dtype, q4, --spec, mtp,
+      --draft-tokens, '3', --embedding-host, --max-concurrency, '1', --default-max-tokens, '130235',
+      --default-thinking-budget, '97677', --prefix-checkpoint-policy, rolling-tool,
+    ]
+    network:
+      port: 8091
+      port-flag: --port
+      default-host: 0.0.0.0
+      host-flag: --host
+      api-key-env: NINFER_API_KEY
+      api-key-flag: --api-key
+
+presets:
+  # Basalt speed ranges from 1K, 4K, 32K and 72K context (2026-11-13).
+  # Qwen3.8 efforts: off, low (brief), medium (no instruction), xhigh (template default when thinking).
+  coder:
+    backend: basalt
+    title: GSQ-RCO Coder IQ1_M (wright802 pack) 128K
+    description: 23.4 GiB, 174-186 tok/s
+    note: ISTA-DASLab coder prune
+    values: {config: basalt-coder-128k.json}
+    context-length: 131072
+    input-modalities: [text, image, video]
+    reasoning: &qwen-efforts {default: medium, levels: [none, low, medium, xhigh]}
+
+  exl3-166:
+    backend: basalt
+    title: turboderp EXL3 1.66 bpw, Q6_K dense, 512 experts
+    description: 22.7 GiB, 288-322 tok/s
+    note: KLD 0.459 to Flash-Next BF16
+    values: {config: basalt-e166q6k.json}
+    context-length: 131072
+    input-modalities: [text, image, video]
+    reasoning: *qwen-efforts
+
+  gyro-coder:
+    backend: basalt
+    title: Gyro-Coder TQ2_0, 256 experts
+    description: 14.9 GiB, 222-236 tok/s
+    note: 'v1.0 expert set: watch tool-call tags in long sessions'
+    values: {config: basalt-gyro-coder-128k.json}
+    context-length: 131072
+    input-modalities: [text, image, video]
+    reasoning: *qwen-efforts
+
+  gyro-coder-l:
+    backend: basalt
+    title: Gyro-Coder-L v1.2 TQ3_0, 512 experts
+    description: 22.6 GiB, 166-187 tok/s
+    note: Hung the GPU (Xid 109) once in depth bench
+    values: {config: basalt-gyro-coder-l-128k.json}
+    context-length: 131072
+    input-modalities: [text, image, video]
+    reasoning: *qwen-efforts
+
+  gyro-s:
+    backend: basalt
+    title: Gyro-S TQ1_0, 512 experts
+    description: 24.0 GiB, 286-310 tok/s
+    note: General use as well as code; KLD 0.398 to Flash-Next BF16
+    values: {config: basalt-gyro-s-128k.json}
+    context-length: 131072
+    input-modalities: [text, image, video]
+    reasoning: *qwen-efforts
+
+  swift-e3d6s:
+    backend: basalt
+    title: Swift 1.5 coder-256, EXL3 3 bpw experts / 6 bpw dense, session calibration
+    description: 21.3 GiB, 193-210 tok/s
+    note: Own quant of the Swift fine-tune, calibrated on agent sessions
+    values: {config: basalt-swift-e3d6s-128k.json}
+    context-length: 131072
+    input-modalities: [text, image, video]
+    reasoning: *qwen-efforts
+
+  # Inkling 2 Mini on the basalt `inkling2` branch: REXL3 packs use `inkling2x` (all experts on card,
+  # host embeddings, fp16 KV, one slot, text only). The official pack uses upstream `inkling2`.
+  # The template takes effort names directly, defaults to high (0.9), and still thinks at none (0).
+  # Decode: basalt-bench conv fixture (1.2K tokens, 2026-11-21). 2.92 bpw prefill: about 1,305 tok/s
+  # at 4K, 1,215 at 16K, 980 at 64K (2026-11-22). Both use DSpark and prompt lookup at 128K. The
+  # 2.26 drafter attends all positions; the 2.92 drafter's full-attention layer holds the last 88K.
+  inkling2-292:
+    backend: basalt
+    title: Inkling 2 Mini, SAGE REXL3 2.92 bpw, 128K, DSpark drafter
+    description: 10.5 GiB, 146 tok/s plain; drafted 160-340 on the bench fixtures, 189 at 40K deep, 115 at 100K
+    note: 'KLD 0.030 to BF16 (wikitext); the same text as without the drafter; its drafter sees the last 88K positions'
+    values: {config: basalt-inkling2-rexl3-292-dspark-128k.json}
+    context-length: 131072
+    input-modalities: [text]
+    reasoning: &inkling-efforts {default: high, levels: [none, low, medium, high, xhigh]}
+
+  inkling2-226:
+    backend: basalt
+    title: Inkling 2 Mini, SAGE REXL3 2.26 bpw, 128K, DSpark drafter
+    description: 8.7 GiB, 150 tok/s plain; drafted 170-375 on the bench fixtures, 131 at 100K deep
+    note: 'KLD 0.075 to BF16 (wikitext): 2.5x the 2.92 pack''s; the same text as without the drafter'
+    values: {config: basalt-inkling2-rexl3-226-dspark-128k.json}
+    context-length: 131072
+    input-modalities: [text]
+    reasoning: *inkling-efforts
+
+  # Official pack (jesdga/Inkling-2-Mini-Basalt, 19.7 GB): the CPU handles the least-used experts (1,521/3,072
+  # at 128K with fp8 KV; about 74% of decode lookups stay on card). fp8 leaves room for ~460 more experts
+  # than fp16 and decodes ~20% faster at 128K (KLD 0.0027 -> 0.0038, 20-chunk gate). basalt-bench at 128K,
+  # RTX 5080 (2026-11-22): conv 152, struct 171, prose 147 tok/s; prefill 6,309 at 16K, 5,262 at 64K.
+  # --vision dynamic keeps no card memory at rest.
+  inkling2-nvfp4:
+    backend: basalt
+    title: Inkling 2 Mini, official NVFP4-DQ8 pack, 128K, fp8 KV, DSpark drafter, images
+    description: 19.7 GB, experts partly in RAM on the CPU; 147-171 tok/s on the bench fixtures, prompts 5,300-6,300 tok/s
+    note: 'KLD 0.004 to BF16 (wikitext, fp8 KV): about 8x below the 2.92 pack''s; upstream''s inkling2 backend'
+    values: {config: basalt-inkling2-nvfp4-128k.json}
+    context-length: 131072
+    input-modalities: [text, image]
+    reasoning: *inkling-efforts
+
+  ai3-128k:
+    backend: llamampere
+    title: Swift AI3 128K text
+    description: RTX 5080, Turbo6/Turbo6, MTP-4, one slot; OpenAI/Anthropic :8080
+    note: '61 s cold prefill at 127K; MTP-4: +9-20% code, prose within 2% of MTP-3 (2026-11-17); chat-bridge generic profile'
+    values: {model: models/ai3/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf}
+    context-length: 131072
+    input-modalities: [text]
+    extra-args: [--spec-type, draft-mtp, --spec-draft-n-max, '4', --spec-draft-p-min, '0', --spec-draft-ubatch, '64']
+    reasoning: &llamampere-efforts
+      default: medium
+      levels:
+        none: {chat_template_kwargs: {enable_thinking: false}}
+        low: {chat_template_kwargs: {enable_thinking: true, reasoning_effort: low}}
+        medium: {chat_template_kwargs: {enable_thinking: true, reasoning_effort: medium}}
+        xhigh: {chat_template_kwargs: {enable_thinking: true, reasoning_effort: xhigh}}
+
+  # DFlash2 block drafter trained on stock Qwen3.8-27B (2048-token draft window). The 535 MiB Q2_K_S-MIX
+  # pack leaves 403 MiB free with -ub 1024 at 128K (4-turn 100K–125K soak). z-lab's Q4_K_M needs -ub 512
+  # (113 MiB free; 100K prefill 50.0 s vs 43.0 s) for about 3% more decode.
+  ai3-128k-dflash:
+    backend: llamampere
+    title: Swift AI3 128K text, DFlash2 drafter
+    description: RTX 5080, Turbo6/Turbo6, DFlash2 block 8 (Q2_K_S-MIX), one slot; OpenAI/Anthropic :8080
+    note: Code edits/generation +10-25% over MTP-4; slower on prose that quotes context >2K tokens back
+    values:
+      model: models/ai3/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf
+      drafter: models/dflash2/Qwen3.8-27B-DFlash2-Q2_K_S-MIX.gguf
+    requires: [$drafter]
+    context-length: 131072
+    input-modalities: [text]
+    # Draft ubatch also sizes the DFlash compute buffer (549 MiB at the 2048 default: OOM at 128K).
+    extra-args: [
+      --spec-type, draft-dflash, -md, $drafter, -ngld, '99',
+      --spec-draft-n-max, '7', --spec-draft-p-min, '0', --spec-draft-ubatch, '64',
+    ]
+    reasoning: *llamampere-efforts
+
+  ninfer-128k:
+    backend: ninfer
+    title: NInfer Qwen3.8-27B 128K Vision
+    description: RTX 5080, Q4 KV, MTP-3, one slot; OpenAI/Anthropic :8091
+    note: Native launch settings from ninfer-5080/host.sh; image and video enabled
+    values: {model: model/qwen3_8_27b.ninfer, model_id: qwen3.8-27b}
+    context-length: 131072
+    input-modalities: [text, image, video]
+    reasoning: *qwen-efforts
+    extra-args: [--vision, --vision-max-tokens, '2048', --cors]

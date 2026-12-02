@@ -1,12 +1,12 @@
 [project]
 name = "llm-launcher"
 version = "0.3.0"
-description = "Start local LLM servers from TOML presets, natively or on demand behind chat-bridge"
+description = "Start local LLM servers from presets, natively or on demand behind chat-bridge"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["ruamel.yaml>=0.18.6,<0.20"]
 
 [project.optional-dependencies]
 bridge = ["chat-bridge"]

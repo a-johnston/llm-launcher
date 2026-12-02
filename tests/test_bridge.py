@@ -15,7 +15,7 @@ from chat_bridge.errors import APIError
 
 from llm_launcher import bridge, cli
 from llm_launcher.bridge import LauncherRouter
-from llm_launcher.config import Efforts, LaunchConfig, LauncherError, Network
+from llm_launcher.config import Efforts, LaunchConfig, LauncherError, Network, configurations
 
 SERVER = """
 import json, sys
@@ -32,13 +32,13 @@ class Server(BaseHTTPRequestHandler):
         assert body["model"] == "native"
         self.reply({"model": "native", "choices": [{"index": 0, "finish_reason": "stop",
             "message": {"role": "assistant", "content": json.dumps([len(body["messages"]), body.get("chat_template_kwargs")])}}]})
-HTTPServer(("127.0.0.1", int(sys.argv[1])), Server).serve_forever()
+HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Server).serve_forever()
 """
 
 
 @pytest.mark.parametrize(("options", "port"), [([], 8090), (["--port", "9000"], 9000)])
 def test_bridge_flag(monkeypatch, tmp_path, options, port):
-    overlay = tmp_path / "presets.toml"
+    overlay = tmp_path / "presets.yaml"
     overlay.touch()
     server = Mock(serve=AsyncMock())
     factory = Mock(return_value=server)
@@ -50,7 +50,7 @@ def test_bridge_flag(monkeypatch, tmp_path, options, port):
 
 
 def test_bridge_network_and_allowlist(tmp_path, monkeypatch):
-    a = LaunchConfig("a", "test", "A", tmp_path, (sys.executable,), network=Network("--host"), bridge_port=8080)
+    a = LaunchConfig("a", "test", "A", tmp_path, (sys.executable,), network=Network("--host", port=8080))
     monkeypatch.setattr(cli, "configurations", lambda _: [a, replace(a, id="b"), replace(a, id="c")])
     monkeypatch.setenv("CHAT_BRIDGE_API_KEY", "env-key")
     server = Mock(return_value=Mock(serve=AsyncMock()))
@@ -84,13 +84,13 @@ def test_bridge_network_and_allowlist(tmp_path, monkeypatch):
         (["--host", "0.0.0.0"], "Non-loopback"),
         (["--cors-origin", "*"], "Bridge CORS requires"),
         (["unknown"], "Unknown preset"),
-        (["noport"], "no bridge-port"),
+        (["noport"], "no network.port"),
         (["absent"], "unavailable"),
     ],
 )
 def test_invalid_bridge_startup(tmp_path, monkeypatch, capsys, options, message):
     a = LaunchConfig("noport", "test", "A", tmp_path, ("./missing-server",), network=Network("--host"))
-    monkeypatch.setattr(cli, "configurations", lambda _: [a, replace(a, id="absent", bridge_port=8080)])
+    monkeypatch.setattr(cli, "configurations", lambda _: [a, replace(a, id="absent", network=Network("--host", port=8080))])
     monkeypatch.delenv("CHAT_BRIDGE_API_KEY", raising=False)
     assert cli.main(["--bridge", *options]) == 1
     assert message in capsys.readouterr().err
@@ -98,9 +98,7 @@ def test_invalid_bridge_startup(tmp_path, monkeypatch, capsys, options, message)
 
 def test_reasoning_levels_checked_at_startup(tmp_path):
     efforts = Efforts("low", {"low": {"max_tokens": 64}})
-    a = LaunchConfig(
-        "a", "test", "A", tmp_path, (sys.executable,), network=Network("--host"), bridge_port=8080, reasoning=efforts
-    )
+    a = LaunchConfig("a", "test", "A", tmp_path, (sys.executable,), network=Network("--host", port=8080), reasoning=efforts)
     with pytest.raises(LauncherError, match="Invalid preset 'a': reasoning level 'low' cannot set max_tokens"):
         LauncherRouter([a])
 
@@ -111,9 +109,21 @@ def test_switch_resume_and_busy_port(tmp_path):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    a = LaunchConfig(
-        "a", "test", "A", tmp_path, (sys.executable, str(script), str(port)), network=Network("--host"), bridge_port=port
-    )
+    manifest = tmp_path / "presets.yaml"
+    manifest.write_text(f"""\
+backends:
+  fake:
+    argv: [{json.dumps(sys.executable)}, backend.py]
+    network:
+      host-flag: --host
+      port-flag: --port
+presets:
+  a:
+    title: A
+    backend: fake
+    network: {{port: {port}}}
+""")
+    (a,) = configurations(manifest)
     thinking = Efforts(
         "medium",
         {

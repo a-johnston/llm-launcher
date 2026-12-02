@@ -8,7 +8,7 @@ import pytest
 from llm_launcher import cli
 from llm_launcher.config import LauncherError, configurations
 
-EXAMPLE = Path(__file__).parents[1] / "examples/presets.toml"
+EXAMPLE = Path(__file__).parents[1] / "examples/presets.yaml"
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.delenv(key, raising=False)
     folder = tmp_path / ".config/llm-launcher"
     folder.mkdir(parents=True)
-    (folder / "presets.toml").symlink_to(EXAMPLE)
+    (folder / "presets.yaml").symlink_to(EXAMPLE)
     return tmp_path
 
 
@@ -46,7 +46,7 @@ def test_example_presets_preview_native_commands(example: Path, monkeypatch: pyt
     )
     assert shlex.split(capsys.readouterr().out) == [
         "cd",
-        str(example / ".local/share/basalt/models"),
+        str(example / "models/basalt"),
         "&&",
         "env",
         "-u",
@@ -88,6 +88,7 @@ def test_example_presets_preview_native_commands(example: Path, monkeypatch: pyt
 
 def test_basalt_checks_native_manifest_assets(example: Path) -> None:
     cfg = next(item for item in configurations() if item.id == "basalt-model")
+    assert cfg.bridge_port == 8091
     path = cfg.cwd / "basalt-my-model-128k.json"
     cfg.cwd.mkdir(parents=True)
     path.write_text(
@@ -117,23 +118,25 @@ def test_missing_presets_file_points_to_the_example(tmp_path: Path, monkeypatch:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert cli.main(["--list"]) == 1
     error = capsys.readouterr().err
-    assert str(tmp_path / "llm-launcher/presets.toml") in error and "examples/presets.toml" in error
+    assert str(tmp_path / "llm-launcher/presets.yaml") in error and "examples/presets.yaml" in error
 
 
 def test_user_manifest_uses_native_args(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     folder = tmp_path / "llm-launcher"
     folder.mkdir()
-    (folder / "presets.toml").write_text("""
-[backends.demo]
-argv = ["fake-serve", "--path", "$model"]
-cwd = "models dir"
-[presets.custom]
-backend = "demo"
-title = "Custom"
-values.model = "test;literal.gguf"
-args = ["--port", "9999"]
-requires = ["$model"]
+    (folder / "presets.yml").write_text("""
+backends:
+  demo:
+    argv: [fake-serve, --path, $model]
+    cwd: models dir
+presets:
+  custom:
+    backend: demo
+    title: Custom
+    values: {model: test;literal.gguf}
+    extra-args: [--port, '9999']
+    requires: [$model]
 """)
     assert cli.main(["custom", "--dry-run"]) == 0
     assert shlex.split(capsys.readouterr().out) == [
@@ -153,34 +156,41 @@ requires = ["$model"]
 @pytest.mark.parametrize(
     "field",
     [
-        "context-length = true",
-        "context-length = -1",
-        'input-modalities = "text"',
-        'input-modalities = ["image", "image"]',
-        'input-modalities = ["images"]',
-        'reasoning = "medium"',
-        'reasoning = { default = "low", levels = ["low"], budget = 1 }',
-        'reasoning = { default = "low", levels = [] }',
-        'reasoning = { default = "max", levels = ["low", "max"] }',
-        'reasoning = { default = "low", levels = ["low", "low"] }',
-        'reasoning = { levels = ["low"] }',
-        'reasoning = { default = "low", levels = { low = 1 } }',
+        "context-length: true",
+        "context-length: -1",
+        "input-modalities: text",
+        "input-modalities: [image, image]",
+        "input-modalities: [images]",
+        "reasoning: medium",
+        "reasoning: {default: low, levels: [low], budget: 1}",
+        "reasoning: {default: low, levels: []}",
+        "reasoning: {default: max, levels: [low, max]}",
+        "reasoning: {default: low, levels: [low, low]}",
+        "reasoning: {levels: [low]}",
+        "reasoning: {default: low, levels: {low: 1}}",
     ],
 )
 def test_invalid_catalog_metadata(tmp_path, field):
-    manifest = tmp_path / "bad.toml"
-    manifest.write_text(f'[backends.demo]\nargv = ["serve"]\n[presets.custom]\nbackend = "demo"\n{field}\n')
-    with pytest.raises(LauncherError, match=f"Invalid preset 'custom': {field.split()[0]}"):
+    manifest = tmp_path / "bad.yaml"
+    manifest.write_text(f"backends:\n  demo: {{argv: [serve]}}\npresets:\n  custom:\n    backend: demo\n    {field}\n")
+    with pytest.raises(LauncherError, match=f"Invalid preset 'custom': {field.split(':')[0]}"):
         configurations(manifest)
 
 
 def test_reasoning_levels_in_canonical_order(tmp_path):
-    manifest = tmp_path / "custom.toml"
-    manifest.write_text(
-        '[backends.demo]\nargv = ["serve"]\n[presets.custom]\nbackend = "demo"\n'
-        '[presets.custom.reasoning]\ndefault = "low"\n'
-        'levels.high = { reasoning_budget = 8192 }\nlevels.low = "brief"\n'
-    )
+    manifest = tmp_path / "custom.yaml"
+    manifest.write_text("""\
+backends:
+  demo: {argv: [serve]}
+presets:
+  custom:
+    backend: demo
+    reasoning:
+      default: low
+      levels:
+        high: {reasoning_budget: 8192}
+        low: brief
+""")
     config = next(c for c in configurations(manifest) if c.id == "custom")
     assert config.reasoning is not None
     assert config.reasoning.levels == {"low": {"reasoning_effort": "brief"}, "high": {"reasoning_budget": 8192}}
@@ -188,10 +198,69 @@ def test_reasoning_levels_in_canonical_order(tmp_path):
 
 
 def test_invalid_manifest_is_actionable(tmp_path: Path, capsys) -> None:
-    path = tmp_path / "bad.toml"
-    path.write_text('[presets.bad]\nbackend = "does-not-exist"\n')
+    path = tmp_path / "bad.yaml"
+    path.write_text("presets:\n  bad: {backend: does-not-exist}\n")
     assert cli.main(["--config", str(path), "--list"]) == 1
     assert "Invalid preset 'bad'" in capsys.readouterr().err
+
+
+def test_legacy_toml_and_default_file_priority(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("DEMO_BIN", "overridden")
+    folder = tmp_path / "llm-launcher"
+    folder.mkdir()
+    legacy = folder / "presets.toml"
+    legacy.write_text("""\
+[backends.demo]
+argv = ["$DEMO_BIN", "--port", "8181"]
+paths.DEMO_BIN = "fake-serve"
+bridge-port = 8080
+network.host-flag = "--host"
+[presets.old]
+backend = "demo"
+bridge-port = 8181
+args = ["--test"]
+""")
+    (old,) = configurations()
+    assert old.bridge_port == 8181
+    assert cli.main([old.id, "--local", "--dry-run"]) == 0
+    assert shlex.split(capsys.readouterr().out)[3:] == ["overridden", "--port", "8181", "--test", "--host", "127.0.0.1"]
+
+    yml = folder / "presets.yml"
+    yml.write_text("backends: {demo: {argv: [serve]}}\npresets: {new: {backend: demo}}\n")
+    assert configurations()[0].id == "new"
+    assert configurations(legacy) == (old,)
+
+    yaml = folder / "presets.yaml"
+    yaml.write_text("presets: {}\npresets: {}\n")
+    with pytest.raises(LauncherError, match="duplicate key"):
+        configurations()
+
+
+@pytest.mark.parametrize(
+    ("network", "extra_args", "message"),
+    [
+        ("host-flag: --host, port-flag: --port", "[]", "network.port-flag requires"),
+        ("host-flag: --host, port: true", "[]", "network.port must be an integer"),
+        ("host-flag: --host, port: 65536", "[]", "network.port must be an integer"),
+        ("host-flag: --host, port-flag: --port, port: 8080", "[--port=8000]", "leave --port out"),
+        ("host-flag: --host", "[--port, 8000]", "extra-args must be a list of strings"),
+    ],
+)
+def test_invalid_network_or_args(tmp_path, network, extra_args, message):
+    manifest = tmp_path / "bad.yaml"
+    manifest.write_text(f"""\
+backends:
+  demo:
+    argv: [serve]
+    network: {{{network}}}
+presets:
+  custom:
+    backend: demo
+    extra-args: {extra_args}
+""")
+    with pytest.raises(LauncherError, match=message):
+        configurations(manifest)
 
 
 def test_native_launch_rejects_multiple_presets(capsys):
