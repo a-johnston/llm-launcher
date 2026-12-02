@@ -1,24 +1,25 @@
 # llm-launcher
 
-Pick a local LLM preset and run its native server. The launcher changes to the preset's working directory and uses POSIX `exec`: Ctrl-C, signals, and exit status belong to the server. The default mode has no wrapper, API proxy, or runtime Python dependencies. Use `--bridge` for a persistent endpoint that serves presets on demand through [chat-bridge](https://github.com/a-johnston/chat-bridge). Requires Python 3.12+, uv, and Linux/POSIX.
+Helper for managing different model and backend [presets](#presets-file) on a machine. By default, `execve`s into the model backend. Additionally supports `--bridge` mode which launches [chat-bridge](https://github.com/a-johnston/chat-bridge) with a custom router to populate presets as `GET /models` options with backends launched and shutdown on-demand as requests are made for particular models. Requires Python 3.12+ and posix for `execve`. Currently supports a single backend running at a time.
 
-The launcher does not build, install, or download models or engines, and it ships no presets: they live in your own [presets file](#presets-file). [examples/presets.toml](examples/presets.toml) defines backends for Basalt, llama.cpp's `llama-server` and NInfer, with a preset for each.
+See [examples/presets.toml](examples/presets.toml) for example configurations for Basalt, llama-server and NInfer.
 
 ```sh
+git clone git@github.com:a-johnston/llm-launcher.git
+uv tool install --editable  llm-launcher
 mkdir -p ~/.config/llm-launcher
-cp examples/presets.toml ~/.config/llm-launcher/presets.toml  # then change its paths and models
-uv run --locked llm-launcher --list
-uv run --locked llm-launcher llama-model --dry-run
-uv run --locked llm-launcher llama-model --local
+
+# Setup paths/configs for the current machine
+cp llm-launcher/examples/presets.toml ~/.config/llm-launcher/presets.toml
+llm-launcher --list
+llm-launcher llama-model --dry-run
+llm-launcher llama-model --local
+llm-launcher --bridge
 ```
-
-Leave out the preset ID for the numbered menu. To install the command, use `uv tool install --editable .`.
-
-The list includes each preset's backend and marks missing model/config files. Launcher commands pass native arguments without shell interpretation. Stop one server before switching presets on the same GPU.
 
 ## Presets file
 
-The launcher reads `~/.config/llm-launcher/presets.toml` (or the same path under `$XDG_CONFIG_HOME`); `--config FILE` reads another file. A backend describes an engine's command line, and a preset is one way to run it. No Python code is needed for another executable:
+The launcher reads `~/.config/llm-launcher/presets.toml` (following `$XDG_CONFIG_HOME`) or `--config FILE` to describe command line paths and options for each preset:
 
 ```toml
 [backends.myserver]
