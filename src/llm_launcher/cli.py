@@ -105,12 +105,7 @@ def highlight(text: str) -> str:
 
 def print_configurations(configs: Sequence[LaunchConfig]) -> None:
     for index, config in enumerate(configs, start=1):
-        suffix = ""
-        try:
-            if config.missing_files():
-                suffix = " [files missing]"
-        except LauncherError:
-            suffix = " [invalid native config]"
+        suffix = " [files missing]" if config.missing_files() else ""
         print(f"{index}: {highlight(config.id)} :: {config.title} [{config.backend}]{suffix}")
         indent = " " * len(f"{index}: ")
         if config.description:
@@ -147,8 +142,6 @@ def resolve_command(config: LaunchConfig, call: Invocation) -> tuple[str, dict[s
         paths = "\n".join(f"  {path}" for path in missing)
         raise LauncherError(f"Files missing for {config.id}:\n{paths}")
     env = {key: value for key, value in os.environ.items() if key not in call.unset_env} | call.env
-    for prerequisite in config.executables:
-        _executable(prerequisite, config.cwd, env)
     return _executable(call.argv[0], config.cwd, env), env
 
 

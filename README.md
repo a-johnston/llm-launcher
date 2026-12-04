@@ -23,7 +23,7 @@ llm-launcher --bridge
 
 ## Presets file
 
-The launcher reads `--config FILE` or defaults to `~/.config/llm-launcher/presets.[yaml,yml,toml]` (follows `$XDG_CONFIG_HOME`). Config files support subsitition with `$name` or `${name}` without splitting the expanded string (`$$` encodes `$`).
+The launcher reads `--config FILE` or defaults to `~/.config/llm-launcher/presets.[yaml,yml,toml]` (follows `$XDG_CONFIG_HOME`):
 
 ```yaml
 backends:
@@ -53,11 +53,11 @@ presets:
     input-modalities: [text]
     cwd: ~/extra_models  # Overrides backend default
     extra-args: []  # Appended to the backend's argv
-    requires: {}  # Additional requirements on top of the backend
+    requires: []  # Additional requirements on top of the backend
 ```
 
-- Relative `cwd` is resolved beside the presets file.
-- `basalt-config` names a Basalt run config. Basalt reads the JSON itself; the launcher checks that it exists, along with the model and expert-profile files it lists, which are evaluated from the working directory.
+- Supports subsitition with `$name` or `${name}` (expanded string does not split; `$$` encodes `$`).
+- Relative `cwd` is resolved beside the presets file. Relative `requires` paths are resolved from `cwd`.
 
 ## Launcher options
 

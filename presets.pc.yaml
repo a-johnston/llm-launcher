@@ -5,8 +5,6 @@ backends:
     bridge-handler: basalt
     cwd: ~/.local/share/basalt/models
     argv: [$BASALT_BIN, serve, --config, $config, --python, $BASALT_PYTHON]
-    executables: [$BASALT_PYTHON]
-    basalt-config: $config
     env-defaults:
       BASALT_BIN: ~/code/basalt/bin/basalt
       BASALT_PYTHON: ~/code/basalt/.venv/bin/python

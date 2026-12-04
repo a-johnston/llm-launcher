@@ -1,4 +1,3 @@
-import json
 import shlex
 from pathlib import Path
 from unittest.mock import Mock
@@ -86,21 +85,33 @@ def test_example_presets_preview_native_commands(example: Path, monkeypatch: pyt
     assert words[words.index("--port") + 1] == "8091"
 
 
-def test_basalt_checks_native_manifest_assets(example: Path) -> None:
+@pytest.mark.parametrize("run_config", [None, "not JSON"])
+def test_basalt_leaves_native_checks_to_backend(example: Path, monkeypatch: pytest.MonkeyPatch, run_config: str | None) -> None:
     cfg = next(item for item in configurations() if item.id == "basalt-model")
     assert cfg.bridge_port == 8091
-    path = cfg.cwd / "basalt-my-model-128k.json"
     cfg.cwd.mkdir(parents=True)
-    path.write_text(
-        json.dumps(
-            {
-                "models": [{"model": "a;literal.basalt"}, {"model": "b.basalt", "expert-profile": "b.prof"}],
-                "engine": {"expert-profile": "shared.prof"},
-            }
-        )
-    )
-    (cfg.cwd / "b.basalt").touch()
-    assert cfg.missing_files() == tuple(cfg.cwd / name for name in ("a;literal.basalt", "b.prof", "shared.prof"))
+    engine = cfg.cwd / "fake-basalt"
+    engine.touch(mode=0o755)
+    monkeypatch.setenv("BASALT_BIN", str(engine))
+    monkeypatch.setenv("BASALT_PYTHON", "./missing-python")
+    if run_config is not None:
+        (cfg.cwd / "basalt-my-model-128k.json").write_text(run_config)
+
+    execute = Mock()
+    monkeypatch.setattr(cli.os, "chdir", Mock())
+    monkeypatch.setattr(cli.os, "execve", execute)
+    assert cli.main(["basalt-model", "--local"]) == 0
+    execute.assert_called_once()
+    assert execute.call_args.args[1] == [
+        str(engine),
+        "serve",
+        "--config",
+        "basalt-my-model-128k.json",
+        "--python",
+        "./missing-python",
+        "--host",
+        "127.0.0.1",
+    ]
 
 
 def test_lan_key_required_and_missing_assets_reported_before_exec(example: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:

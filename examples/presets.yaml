@@ -5,8 +5,6 @@ backends:
     bridge-handler: basalt
     cwd: ~/models/basalt
     argv: [$BASALT_BIN, serve, --config, $config, --python, $BASALT_PYTHON]
-    executables: [$BASALT_PYTHON]
-    basalt-config: $config  # check the run JSON and the assets it names
     env-defaults:
       BASALT_BIN: ~/bin/basalt
       BASALT_PYTHON: python

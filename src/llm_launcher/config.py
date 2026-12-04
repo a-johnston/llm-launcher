@@ -1,6 +1,5 @@
 """Declarative presets: resolve native argv, working directories, and prerequisites."""
 
-import json
 import os
 import tomllib
 from dataclasses import dataclass, field
@@ -49,10 +48,8 @@ class LaunchConfig:
     description: str = ""
     note: str = ""
     requires: tuple[Path, ...] = ()
-    executables: tuple[str, ...] = ()
     environment: dict[str, str] = field(default_factory=dict)
     network: Network | None = None
-    basalt_config: Path | None = None
     bridge_handler: str = "generic"
     context_length: int | None = None
     input_modalities: tuple[str, ...] | None = None
@@ -63,24 +60,7 @@ class LaunchConfig:
         return self.network.port if self.network is not None else None
 
     def missing_files(self) -> tuple[Path, ...]:
-        required = list(self.requires)
-        if path := self.basalt_config:
-            required.append(path)
-            if path.is_file():
-                try:
-                    data = json.loads(path.read_text())
-                except (OSError, ValueError) as error:
-                    raise LauncherError(f"Cannot read Basalt run config {path}: {error}") from error
-                if not isinstance(data, dict):
-                    raise LauncherError(f"Basalt run config must contain a JSON object: {path}")
-                entries = [entry for entry in data.get("models") or () if isinstance(entry, dict)]
-                required.extend(self.cwd / model for entry in entries if (model := entry.get("model")))
-                required.extend(
-                    self.cwd / profile
-                    for section in (*entries, data.get("engine") or {})
-                    if (profile := section.get("expert-profile"))
-                )
-        return tuple(path for path in dict.fromkeys(required) if not path.is_file())
+        return tuple(path for path in dict.fromkeys(self.requires) if not path.is_file())
 
 
 def _mapping(value: Any, name: str) -> dict[str, Any]:
@@ -213,7 +193,6 @@ def _manifest_config(id_: str, entry: dict[str, Any], backend: dict[str, Any], b
     ):
         raise ValueError(f"leave {port_flag} out of argv and extra-args when network.port-flag manages it")
     environment = {key: expand(value) for key, value in (backend.get("env", {}) | entry.get("env", {})).items()}
-    basalt_config = backend.get("basalt-config")
     reasoning = entry.get("reasoning", backend.get("reasoning"))
     handler = entry.get("bridge-handler", backend.get("bridge-handler", "generic"))
     if handler not in ("generic", "basalt", "ninfer"):
@@ -235,10 +214,8 @@ def _manifest_config(id_: str, entry: dict[str, Any], backend: dict[str, Any], b
             for path in _strings(backend.get("requires", []), "backend requires")
             + _strings(entry.get("requires", []), "preset requires")
         ),
-        executables=tuple(map(expand, _strings(backend.get("executables", []), "executables"))),
         environment=environment,
         network=network,
-        basalt_config=cwd / expand(basalt_config) if basalt_config else None,
     )
 
 
