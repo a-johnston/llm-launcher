@@ -1,25 +1,33 @@
 # llm-launcher
 
-Helper for running different model and backend [presets](#presets-file) on a machine. By default, once a preset is selected the launcher `execve`s into an appropriately configured backend for that selection. Supports a `--bridge` mode to serve a catalog of presets for request-driven model selection. Requires Python 3.12+ and posix for `execve`.
+Helper for running different model and backend [presets](#presets-file) on a machine. By default, once a preset is selected the launcher `execve`s into an appropriately configured backend for that selection. Supports a [`--bridge` mode](#bridge-mode) to serve a catalog of presets for request-driven model selection. Requires Python 3.12+ and posix for `execve`.
 
-See [examples/presets.yaml](examples/presets.yaml) for example configurations for Basalt, llama-server and NInfer.
+## Install
 
 ```sh
-uv tool install git+https://github.com/a-johnston/llm-launcher.git[bridge]
-
-# or
-git clone git@github.com:a-johnston/llm-launcher.git
-uv tool install --editable llm-launcher[bridge]
-
-# Setup paths/configs for the current machine
-mkdir -p ~/.config/llm-launcher
-cp llm-launcher/examples/presets.yaml ~/.config/llm-launcher/presets.yaml
-
-llm-launcher --list
-llm-launcher llama-model --dry-run
-llm-launcher llama-model --local
-llm-launcher --bridge
+uv tool install git+https://github.com/a-johnston/llm-launcher.git
 ```
+
+Or alternatively as an editable checkout:
+
+```sh
+git clone https://github.com/a-johnston/llm-launcher.git
+uv tool install --editable llm-launcher
+```
+
+In either case, add `[bridge]` to also install the tool with bridge mode.
+
+## Quick start
+
+Save a copy of [examples/presets.yaml](examples/presets.yaml) as `~/.config/llm-launcher/presets.yaml` (or under `$XDG_CONFIG_HOME/llm-launcher` if set). The example includes presets for Basalt, llama-server and NInfer. Edit the paths, backends, and model settings before launching a server.
+
+```sh
+llm-launcher --list
+llm-launcher 'llama-*' --dry-run
+llm-launcher llama-model --local
+```
+
+Supports glob matching (`*`, `?`, `[abc]`) for the preset name. In normal mode, this must match exactly one preset. In bridge mode, this argument changes what models are listed on the API - any number of arguments can be passed and any number of presets can be matched. Note that arguments may need to be quoted.
 
 ## Presets file
 
@@ -56,26 +64,34 @@ presets:
     requires: []  # Additional requirements on top of the backend
 ```
 
-- Supports subsitition with `$name` or `${name}` (expanded string does not split; `$$` encodes `$`).
+- Supports substitution with `$name` or `${name}` (expanded strings do not split; `$$` encodes `$`).
 - Relative `cwd` is resolved beside the presets file. Relative `requires` paths are resolved from `cwd`.
 
 ## Launcher options
 
-- `--local`: Bind `default-host` to 127.0.0.1 with no api key.
-- `--host ADDRESS`: Bind an interface besides `default-host`. Non-loopback requires `--api-key` or `api-key-env`.
-- `--dry-run`: Previews the preset command with credentials redacted.
-- `--cors-origin ORIGIN`: Allowed CORS origins. Repatable and accepts `*`.
+- `--local`: Bind to `127.0.0.1` without an API key.
+- `--host ADDRESS`: Override the listen address. For native launches, non-loopback binds require a key from `--api-key` or the backend's configured `api-key-env` variable.
+- `--dry-run`: Preview the preset command with credentials redacted.
+- `--cors-origin ORIGIN`: Allow a CORS origin. Repeatable; quote `'*'` to pass a wildcard.
 
 ### Bridge mode
 
-In `--bridge` mode, the launcher instead runs [chat-bridge](https://github.com/a-johnston/chat-bridge) with a custom router to populate presets as `GET /models` options with backends launched and shutdown on demand as requests are made for particular models. When launching in bridge mode, multiple models can be passed as glob matches for presets to allow over the bridge. If no model is provided, all presets are made available. Requires the `bridge` extra. Currently supports running a single backend at a time.
+In `--bridge` mode, the launcher runs [chat-bridge](https://github.com/a-johnston/chat-bridge) and lists launchable presets at `GET /v1/models`. It starts backends on demand and runs only one at a time. This mode requires the `bridge` extra.
+
+```sh
+# Offer all launchable presets
+llm-launcher --bridge
+
+# Offer only presets matching the given patterns
+llm-launcher --bridge 'llama-*' ninfer-model
+```
 
 ## Development
 
 ```sh
-uv sync --dev --all-extras
-prek run --all-files
-pytest .
+uv sync --locked --dev --all-extras
+uv run --no-sync prek run --all-files
+uv run --no-sync pytest
 ```
 
 ## License

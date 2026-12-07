@@ -49,13 +49,16 @@ def test_bridge_flag(monkeypatch, tmp_path, options, port):
     server.serve.assert_awaited_once()
 
 
-def test_bridge_network_and_allowlist(tmp_path, monkeypatch):
-    a = LaunchConfig("a", "test", "A", tmp_path, (sys.executable,), network=Network("--host", port=8080))
-    monkeypatch.setattr(cli, "configurations", lambda _: [a, replace(a, id="b"), replace(a, id="c")])
+@pytest.mark.parametrize("selectors", [["model-small-code", "model-medium-code"], ["model-*-code"]])
+def test_bridge_network_and_allowlist(tmp_path, monkeypatch, selectors):
+    a = LaunchConfig("model-small-code", "test", "A", tmp_path, (sys.executable,), network=Network("--host", port=8080))
+    ids = [a.id, "model-medium-code", "model-chat", "model-large-code"]
+    monkeypatch.setattr(cli, "configurations", lambda _: [replace(a, id=id_) for id_ in ids])
     monkeypatch.setenv("CHAT_BRIDGE_API_KEY", "env-key")
     server = Mock(return_value=Mock(serve=AsyncMock()))
     monkeypatch.setattr(bridge.uvicorn, "Server", server)
-    assert cli.main(["a", "--bridge", "c", "--host", "0.0.0.0", "--api-key", "cli-key", "--cors-origin", "https://ui.test"]) == 0
+    options = ["--host", "0.0.0.0", "--api-key", "cli-key", "--cors-origin", "https://ui.test"]
+    assert cli.main(["model-large-code", "--bridge", *selectors, *options]) == 0
     config = server.call_args.args[0]
     assert config.host == "0.0.0.0"
     argv, env = bridge.local_command(a)
@@ -71,8 +74,8 @@ def test_bridge_network_and_allowlist(tmp_path, monkeypatch):
             client.headers.update({"Authorization": "Bearer cli-key", "Origin": "https://ui.test"})
             reply = await client.get("/v1/models")
             assert reply.headers["access-control-allow-origin"] == "https://ui.test"
-            assert [item["id"] for item in reply.json()["data"]] == ["a", "c"]
-            denied = await client.post("/v1/responses", json={"model": "b", "input": "hello"})
+            assert [item["id"] for item in reply.json()["data"]] == ["model-large-code", "model-small-code", "model-medium-code"]
+            denied = await client.post("/v1/responses", json={"model": "model-chat", "input": "hello"})
             assert denied.status_code == 404
 
     asyncio.run(exercise())
@@ -84,8 +87,10 @@ def test_bridge_network_and_allowlist(tmp_path, monkeypatch):
         (["--host", "0.0.0.0"], "Non-loopback"),
         (["--cors-origin", "*"], "Bridge CORS requires"),
         (["unknown"], "Unknown preset"),
+        (["ABS*"], "No presets match glob"),
         (["noport"], "no network.port"),
         (["absent"], "unavailable"),
+        (["abs*"], "unavailable"),
     ],
 )
 def test_invalid_bridge_startup(tmp_path, monkeypatch, capsys, options, message):
@@ -94,6 +99,12 @@ def test_invalid_bridge_startup(tmp_path, monkeypatch, capsys, options, message)
     monkeypatch.delenv("CHAT_BRIDGE_API_KEY", raising=False)
     assert cli.main(["--bridge", *options]) == 1
     assert message in capsys.readouterr().err
+
+
+def test_exact_preset_id_takes_precedence_over_glob(tmp_path):
+    config = LaunchConfig("model-*", "test", "A", tmp_path, (sys.executable,), network=Network("--host", port=8080))
+    router = LauncherRouter([config, replace(config, id="model-other")], ["model-*"])
+    assert list(router.configs) == ["model-*"]
 
 
 def test_reasoning_levels_checked_at_startup(tmp_path):

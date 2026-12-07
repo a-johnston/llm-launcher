@@ -281,6 +281,26 @@ def test_native_launch_rejects_multiple_presets(capsys):
     assert "multiple presets require --bridge" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("selector", ["llama-*", "llama-?ode[l]"])
+def test_native_launch_accepts_glob_with_one_match(example: Path, capsys, selector):
+    assert cli.main([selector, "--dry-run"]) == 0
+    assert "my-model.gguf" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("selector", "message"),
+    [
+        ("missing-*", "No presets match glob 'missing-*'"),
+        ("*-model", "matches multiple presets: basalt-model, llama-model, ninfer-model"),
+    ],
+)
+def test_native_launch_rejects_glob_without_unique_match(example: Path, capsys, selector, message):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([selector, "--dry-run"])
+    assert exc.value.code == 2
+    assert message in capsys.readouterr().err
+
+
 def test_menu_selects_after_invalid_input(example: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     inputs = iter(("999", "1"))

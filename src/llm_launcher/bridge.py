@@ -14,7 +14,7 @@ from chat_bridge import Settings, create_app
 from chat_bridge.errors import APIError
 from chat_bridge.routing import HttpUpstream, Reasoning, http_upstream
 
-from .cli import _loopback, invocation, resolve_command
+from .cli import _loopback, invocation, matching_preset_ids, resolve_command
 from .config import EFFORTS, LaunchConfig, LauncherError
 
 
@@ -31,9 +31,10 @@ class LauncherRouter:
         available = {c.id: c for c in configs}
         if presets:
             self.configs = {}
-            for preset in dict.fromkeys(presets):
-                if preset not in available:
-                    raise LauncherError(f"Unknown preset {preset!r}; use --list.")
+            selected = (preset for selector in dict.fromkeys(presets) for preset in matching_preset_ids(selector, available))
+            for preset in selected:
+                if preset in self.configs:
+                    continue
                 config = available[preset]
                 if config.bridge_port is None:
                     raise LauncherError(f"Preset {preset!r} has no network.port for the bridge.")

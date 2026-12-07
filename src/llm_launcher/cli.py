@@ -9,8 +9,9 @@ import os
 import shlex
 import shutil
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from llm_launcher import __version__
@@ -114,6 +115,17 @@ def print_configurations(configs: Sequence[LaunchConfig]) -> None:
             print(f"{indent}Note: {config.note}")
 
 
+def matching_preset_ids(selector: str, preset_ids: Collection[str]) -> list[str]:
+    """Resolve a preset ID or glob in catalog order, preferring exact IDs."""
+    if selector in preset_ids:
+        return [selector]
+    if not any(char in selector for char in "*?["):
+        raise LauncherError(f"Unknown preset {selector!r}; use --list.")
+    if matches := [preset for preset in preset_ids if fnmatchcase(preset, selector)]:
+        return matches
+    raise LauncherError(f"No presets match glob {selector!r}; use --list.")
+
+
 def select_configuration(configs: Sequence[LaunchConfig]) -> LaunchConfig | None:
     if not sys.stdin.isatty():
         raise LauncherError("Interactive selection requires a terminal. Use --list, then pass a preset ID.")
@@ -155,7 +167,9 @@ def launch(config: LaunchConfig, call: Invocation) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Launch a native LLM server or serve presets through a local bridge.")
-    parser.add_argument("presets", metavar="PRESET", nargs="*", help="preset to launch, or preset allowlist for --bridge")
+    parser.add_argument(
+        "presets", metavar="PRESET", nargs="*", help="preset ID or quoted glob to launch (multiple selections with --bridge)"
+    )
     parser.add_argument("--config", type=Path, help="read presets from this file instead of the default presets.yaml")
     parser.add_argument("--bridge", action="store_true", help="serve installed presets on demand through chat-bridge")
     parser.add_argument("--port", type=int, help="listen port for --bridge (default: 8090)")
@@ -194,10 +208,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not args.presets:
             config = select_configuration(configs)
         else:
-            preset = args.presets[0]
-            config = next((item for item in configs if item.id == preset), None)
-            if config is None:
-                parser.error(f"unknown preset {preset!r}; use --list")
+            selector = args.presets[0]
+            by_id = {item.id: item for item in configs}
+            try:
+                matches = matching_preset_ids(selector, by_id)
+            except LauncherError as error:
+                parser.error(str(error))
+            if len(matches) > 1:
+                parser.error(
+                    f"preset glob {selector!r} matches multiple presets: {', '.join(matches)}; pass an exact ID or use --bridge"
+                )
+            config = by_id[matches[0]]
         if config is None:
             return 0
         call = invocation(config, args)
