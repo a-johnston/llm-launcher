@@ -5,11 +5,11 @@ Helper for running different model and backend [presets](#presets-file) on a mac
 See [examples/presets.yaml](examples/presets.yaml) for example configurations for Basalt, llama-server and NInfer.
 
 ```sh
-uv tool install --extra bridge git+https://github.com/a-johnston/llm-launcher.git
+uv tool install git+https://github.com/a-johnston/llm-launcher.git[bridge]
 
 # or
 git clone git@github.com:a-johnston/llm-launcher.git
-uv tool install --extra bridge --editable llm-launcher
+uv tool install --editable llm-launcher[bridge]
 
 # Setup paths/configs for the current machine
 mkdir -p ~/.config/llm-launcher
