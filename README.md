@@ -86,6 +86,11 @@ llm-launcher --bridge
 llm-launcher --bridge 'llama-*' ninfer-model
 ```
 
+Bridge clients authenticate with an API key from `--api-key` or `CHAT_BRIDGE_API_KEY`, or with managed keys
+from a keystore database: `--keystore` requires tokens that `chat-bridge keys add` wrote to it, and
+`--keystore-path` names a store other than `$CHAT_BRIDGE_KEYSTORE` or `~/.local/state/chat-bridge/keys.db`,
+which the `keys` command uses by default. Either one rules out `--api-key`; `--local` serves without either.
+
 ## Development
 
 ```sh

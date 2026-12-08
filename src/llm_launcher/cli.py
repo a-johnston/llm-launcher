@@ -179,18 +179,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--host", help="set the listen address of the backend (or bridge in --bridge mode)")
     parser.add_argument("--api-key", help="set the client API key (overrides the serving endpoint's key environment variable)")
     parser.add_argument(
+        "--keystore",
+        action="store_true",
+        help="require managed keys for --bridge from CHAT_BRIDGE_KEYSTORE or the user state directory",
+    )
+    parser.add_argument(
+        "--keystore-path",
+        metavar="PATH",
+        help="keystore that --keystore reads, implying it; defaults to CHAT_BRIDGE_KEYSTORE or the user state directory",
+    )
+    parser.add_argument(
         "--cors-origin", action="append", default=[], metavar="ORIGIN", help="allow a browser origin (repeatable)"
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_intermixed_args(argv)
     if args.port is not None and not args.bridge:
         parser.error("--port requires --bridge")
+    if (args.keystore or args.keystore_path is not None) and not args.bridge:
+        parser.error("--keystore or --keystore-path requires --bridge")
+    if args.keystore_path is not None and not args.keystore_path:
+        parser.error("--keystore-path needs a path")
+    if args.bridge and args.api_key is not None and (args.keystore or args.keystore_path is not None):
+        parser.error("--api-key cannot be combined with --keystore or --keystore-path")
     if args.bridge and (args.list or args.dry_run):
         parser.error("--bridge cannot be combined with --list or --dry-run")
     if not args.bridge and len(args.presets) > 1:
         parser.error("multiple presets require --bridge")
-    if args.local and (args.host is not None or args.api_key is not None):
-        parser.error("--local takes neither --host nor --api-key")
+    if args.local and (args.host is not None or args.api_key is not None or args.keystore or args.keystore_path):
+        parser.error("--local takes neither --host, --api-key nor --keystore")
     try:
         configs = configurations(args.config)
         if args.bridge:

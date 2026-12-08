@@ -12,6 +12,7 @@ pytest.importorskip("chat_bridge.routing", reason="requires the bridge extra")
 import httpx
 from chat_bridge import create_app
 from chat_bridge.errors import APIError
+from chat_bridge.keystore import KeyStore, default_keystore
 
 from llm_launcher import bridge, cli
 from llm_launcher.bridge import LauncherRouter
@@ -54,6 +55,7 @@ def test_bridge_network_and_allowlist(tmp_path, monkeypatch, selectors):
     a = LaunchConfig("model-small-code", "test", "A", tmp_path, (sys.executable,), network=Network("--host", port=8080))
     ids = [a.id, "model-medium-code", "model-chat", "model-large-code"]
     monkeypatch.setattr(cli, "configurations", lambda _: [replace(a, id=id_) for id_ in ids])
+    monkeypatch.delenv("CHAT_BRIDGE_KEYSTORE", raising=False)
     monkeypatch.setenv("CHAT_BRIDGE_API_KEY", "env-key")
     server = Mock(return_value=Mock(serve=AsyncMock()))
     monkeypatch.setattr(bridge.uvicorn, "Server", server)
@@ -98,6 +100,119 @@ def test_invalid_bridge_startup(tmp_path, monkeypatch, capsys, options, message)
     monkeypatch.setattr(cli, "configurations", lambda _: [a, replace(a, id="absent", network=Network("--host", port=8080))])
     monkeypatch.delenv("CHAT_BRIDGE_API_KEY", raising=False)
     assert cli.main(["--bridge", *options]) == 1
+    assert message in capsys.readouterr().err
+
+
+def started_bridge(monkeypatch, tmp_path, options):
+    """Start the launcher's bridge with uvicorn stubbed out and return its ASGI app."""
+    overlay = tmp_path / "presets.yaml"
+    overlay.touch()
+    factory = Mock(return_value=Mock(serve=AsyncMock()))
+    monkeypatch.setattr(bridge.uvicorn, "Server", factory)
+    assert cli.main(["--bridge", "--config", str(overlay), *options]) == 0
+    return factory.call_args.args[0].app
+
+
+def get(app, path, **kwargs):
+    """Send one GET to a started bridge app."""
+
+    async def one():
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as client,
+        ):
+            return await client.get(path, **kwargs)
+
+    return asyncio.run(one())
+
+
+@pytest.fixture
+def managed_key(tmp_path):
+    """A key database holding one active key, as `chat-bridge keys add` leaves it."""
+    path = tmp_path / "keys.db"
+    _key_id, token, _expires = KeyStore(path).add(3600, "guest")
+    return path, token
+
+
+@pytest.fixture
+def no_environment_keys(monkeypatch):
+    monkeypatch.delenv("CHAT_BRIDGE_API_KEY", raising=False)
+    monkeypatch.delenv("CHAT_BRIDGE_KEYSTORE", raising=False)
+
+
+def test_bridge_keystore_path_alone_requires_managed_keys(no_environment_keys, managed_key, monkeypatch, tmp_path):
+    path, token = managed_key
+    app = started_bridge(monkeypatch, tmp_path, ["--keystore-path", str(path)])
+    assert get(app, "/v1/models").status_code == 401
+    rejected = get(app, "/v1/models", headers={"Authorization": "Bearer sk-not-a-key"})
+    assert rejected.status_code == 401 and rejected.headers["www-authenticate"] == "Bearer"
+    assert get(app, "/v1/models", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_bridge_keystore_defaults_to_the_store_the_keys_cli_uses(no_environment_keys, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _key_id, token, _expires = KeyStore(default_keystore()).add(3600, "guest")
+    app = started_bridge(monkeypatch, tmp_path, ["--keystore"])
+    assert get(app, "/v1/models").status_code == 401
+    assert get(app, "/v1/models", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_bridge_environment_keystore_outranks_the_environment_key(managed_key, monkeypatch, tmp_path):
+    path, token = managed_key
+    monkeypatch.setenv("CHAT_BRIDGE_KEYSTORE", str(path))
+    monkeypatch.setenv("CHAT_BRIDGE_API_KEY", "env-key")
+    app = started_bridge(monkeypatch, tmp_path, [])
+    assert get(app, "/v1/models", headers={"Authorization": "Bearer env-key"}).status_code == 401
+    assert get(app, "/v1/models", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_bridge_keystore_permits_a_remote_bind_and_cors(no_environment_keys, managed_key, monkeypatch, tmp_path):
+    path, token = managed_key
+    options = ["--host", "0.0.0.0", "--cors-origin", "https://ui.test", "--keystore-path", str(path)]
+    app = started_bridge(monkeypatch, tmp_path, options)
+    reply = get(app, "/v1/models", headers={"Authorization": f"Bearer {token}", "Origin": "https://ui.test"})
+    assert reply.status_code == 200
+    assert reply.headers["access-control-allow-origin"] == "https://ui.test"
+
+
+def test_local_bridge_ignores_the_environment_keystore(managed_key, monkeypatch, tmp_path):
+    monkeypatch.setenv("CHAT_BRIDGE_KEYSTORE", str(managed_key[0]))
+    app = started_bridge(monkeypatch, tmp_path, ["--local"])
+    assert get(app, "/v1/models").status_code == 200
+
+
+def test_bridge_api_key_outranks_the_environment_keystore(no_environment_keys, managed_key, monkeypatch, tmp_path):
+    monkeypatch.setenv("CHAT_BRIDGE_KEYSTORE", str(managed_key[0]))
+    app = started_bridge(monkeypatch, tmp_path, ["--api-key", "cli-key"])
+    assert get(app, "/v1/models", headers={"Authorization": "Bearer cli-key"}).status_code == 200
+
+
+def test_preset_after_the_keystore_flag_is_still_a_selector(monkeypatch, capsys):
+    # `--keystore` takes no value, so the word after it stays a preset rather than becoming a path.
+    monkeypatch.setattr(cli, "configurations", lambda _: [])
+    monkeypatch.setattr(bridge.uvicorn, "Server", Mock(return_value=Mock(serve=AsyncMock())))
+    assert cli.main(["--bridge", "--keystore", "llama-*"]) == 1
+    assert "No presets match glob 'llama-*'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--keystore"], "--keystore or --keystore-path requires --bridge"),
+        (["--keystore-path", "keys.db"], "--keystore or --keystore-path requires --bridge"),
+        (["--bridge", "--keystore-path", ""], "--keystore-path needs a path"),
+        (
+            ["--bridge", "--api-key", "k", "--keystore-path", "keys.db"],
+            "cannot be combined with --keystore or --keystore-path",
+        ),
+        (["--bridge", "--local", "--keystore"], "--local takes neither"),
+        (["--bridge", "--local", "--keystore-path", "keys.db"], "--local takes neither"),
+    ],
+)
+def test_invalid_keystore_options(capsys, options, message):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(options)
+    assert exc.value.code == 2
     assert message in capsys.readouterr().err
 
 

@@ -12,6 +12,7 @@ import httpx
 import uvicorn
 from chat_bridge import Settings, create_app
 from chat_bridge.errors import APIError
+from chat_bridge.keystore import default_keystore
 from chat_bridge.routing import HttpUpstream, Reasoning, http_upstream
 
 from .cli import _loopback, invocation, matching_preset_ids, resolve_command
@@ -184,20 +185,34 @@ class LauncherRouter:
             yield target
 
 
+def bridge_auth(args):
+    """Resolve the bridge's client authentication into an API key and a keystore path."""
+    if args.keystore or args.keystore_path is not None:
+        # Managed keys replace an API key; the path falls back to the environment, then the store.
+        path = args.keystore_path or os.getenv("CHAT_BRIDGE_KEYSTORE")
+        return None, path or str(default_keystore())
+    if args.api_key is not None:
+        return args.api_key, None  # The command line overrides the environment's choice of mode.
+    keystore = os.getenv("CHAT_BRIDGE_KEYSTORE")
+    if keystore:
+        return None, keystore
+    return os.getenv("CHAT_BRIDGE_API_KEY"), None
+
+
 async def serve(configs, args):
     host = args.host if args.host is not None else "127.0.0.1"
     port = 8090 if args.port is None else args.port
-    key = args.api_key if args.api_key is not None else os.getenv("CHAT_BRIDGE_API_KEY")
+    key, keystore = bridge_auth(args)
     if args.local:
-        key = None
-    if args.cors_origin and not key:
-        raise LauncherError("Bridge CORS requires --api-key or CHAT_BRIDGE_API_KEY.")
+        key = keystore = None
+    if args.cors_origin and not (key or keystore):
+        raise LauncherError("Bridge CORS requires --api-key, --keystore or CHAT_BRIDGE_API_KEY.")
     try:
-        settings = Settings(api_key=key, cors_origins=tuple(args.cors_origin))
+        settings = Settings(api_key=key, keystore=keystore, cors_origins=tuple(args.cors_origin))
     except ValueError as exc:
         raise LauncherError(str(exc)) from exc
-    if not settings.api_key and not _loopback(host):
-        raise LauncherError("Non-loopback bridge binds require --api-key or CHAT_BRIDGE_API_KEY.")
+    if not (settings.api_key or settings.keystore) and not _loopback(host):
+        raise LauncherError("Non-loopback bridge binds require --api-key, --keystore or CHAT_BRIDGE_API_KEY.")
     router = LauncherRouter(configs, args.presets)
     app = create_app(settings, router=router)
     bridge_lifespan = app.router.lifespan_context

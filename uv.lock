@@ -80,7 +80,7 @@ wheels = [
 [[package]]
 name = "chat-bridge"
 version = "0.1.0"
-source = { git = "https://github.com/a-johnston/chat-bridge#3dc749a3490ae34242a541e8767ef6b3a7ce825c" }
+source = { git = "https://github.com/a-johnston/chat-bridge#26e161cdd37e485195674ca0fada753eee4656c9" }
 dependencies = [
     { name = "anyio" },
     { name = "backports-zstd", marker = "python_full_version < '3.14'" },
