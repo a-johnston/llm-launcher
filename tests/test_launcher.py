@@ -85,6 +85,36 @@ def test_example_presets_preview_native_commands(example: Path, monkeypatch: pyt
     assert words[words.index("--port") + 1] == "8091"
 
 
+def test_generate_api_key_mints_a_key_for_the_backend(example: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    cfg = next(item for item in configurations() if item.id == "llama-model")
+    cfg.cwd.mkdir(parents=True)
+    engine = cfg.cwd / "fake-llama-server"
+    engine.touch(mode=0o755)
+    monkeypatch.setenv("LLAMA_SERVER_BIN", str(engine))
+    execute = Mock()
+    monkeypatch.setattr(cli.os, "chdir", Mock())
+    monkeypatch.setattr(cli.os, "execve", execute)
+    # A key is disclosed only for a command that will launch.
+    assert cli.main(["llama-model", "--generate-api-key", "--host", "0.0.0.0"]) == 1
+    assert "sk-" not in capsys.readouterr().out
+    (cfg.cwd / "my-model.gguf").touch()
+    # The generated key satisfies the key a network bind needs, and reaches the backend.
+    assert cli.main(["llama-model", "--generate-api-key", "--host", "0.0.0.0"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    key = lines[0].split(": ", 1)[1]
+    assert lines[0] == f"Backend API key for this run: {key}" and key.startswith("sk-")
+    assert execute.call_args.args[2]["LLAMA_API_KEY"] == key
+    assert key not in "\n".join(lines[1:])  # the launch banner's preview stays redacted
+    # A dry run discloses nothing either, so its output stays safe to share.
+    assert cli.main(["llama-model", "--generate-api-key", "--host", "0.0.0.0", "--dry-run"]) == 0
+    assert "sk-" not in capsys.readouterr().out
+    # Naming a key and asking for one at once is a mistake in either mode, never a silent choice.
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["llama-model", "--api-key", "secret", "--generate-api-key"])
+    assert exit_info.value.code == 2
+    assert "--api-key cannot be combined with --generate-api-key" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("run_config", [None, "not JSON"])
 def test_basalt_leaves_native_checks_to_backend(example: Path, monkeypatch: pytest.MonkeyPatch, run_config: str | None) -> None:
     cfg = next(item for item in configurations() if item.id == "basalt-model")

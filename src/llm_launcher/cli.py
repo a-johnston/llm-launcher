@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import ipaddress
 import os
+import secrets
 import shlex
 import shutil
 import sys
@@ -31,6 +32,11 @@ class Invocation:
         env_args.extend(f"{key}={value}" for key, value in self.preview_env.items())
         prefix = ["env", *env_args] if env_args else []
         return f"cd {shlex.quote(str(cwd))} && {shlex.join([*prefix, *self.preview_argv])}"
+
+
+def generated_key() -> str:
+    # Duplicated from chat-bridge to avoid bringing it in as a core dep for 1 line
+    return "sk-" + secrets.token_urlsafe(24)
 
 
 def _loopback(host: str) -> bool:
@@ -157,8 +163,11 @@ def resolve_command(config: LaunchConfig, call: Invocation) -> tuple[str, dict[s
     return _executable(call.argv[0], config.cwd, env), env
 
 
-def launch(config: LaunchConfig, call: Invocation) -> None:
+def launch(config: LaunchConfig, call: Invocation, key: str | None = None) -> None:
     executable, env = resolve_command(config, call)
+    if key:
+        # Disclosed only once the command is known to launch, and to stdout so log levels cannot hide it.
+        print(f"Backend API key for this run: {key}", flush=True)
     print(f"Launching {config.title}\n({call.preview(config.cwd)})", flush=True)
     sys.stderr.flush()
     os.chdir(config.cwd)
@@ -178,6 +187,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--local", action="store_true", help="bind to 127.0.0.1 without an API key")
     parser.add_argument("--host", help="set the listen address of the backend (or bridge in --bridge mode)")
     parser.add_argument("--api-key", help="set the client API key (overrides the serving endpoint's key environment variable)")
+    parser.add_argument(
+        "--generate-api-key",
+        action="store_true",
+        help="generate a one-time API key for the backend, or the bridge, and print it at startup",
+    )
     parser.add_argument(
         "--keystore",
         action="store_true",
@@ -199,14 +213,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--keystore or --keystore-path requires --bridge")
     if args.keystore_path is not None and not args.keystore_path:
         parser.error("--keystore-path needs a path")
+    if args.api_key is not None and args.generate_api_key:
+        parser.error("--api-key cannot be combined with --generate-api-key")
     if args.bridge and args.api_key is not None and (args.keystore or args.keystore_path is not None):
         parser.error("--api-key cannot be combined with --keystore or --keystore-path")
     if args.bridge and (args.list or args.dry_run):
         parser.error("--bridge cannot be combined with --list or --dry-run")
     if not args.bridge and len(args.presets) > 1:
         parser.error("multiple presets require --bridge")
-    if args.local and (args.host is not None or args.api_key is not None or args.keystore or args.keystore_path):
-        parser.error("--local takes neither --host, --api-key nor --keystore")
+    authentication = args.api_key is not None or args.generate_api_key or args.keystore or args.keystore_path is not None
+    if args.local and (args.host is not None or authentication):
+        parser.error("--local takes neither --host, --api-key, --generate-api-key nor --keystore")
+    if args.generate_api_key:
+        # Sugar for --api-key with a fresh key, so native and bridge launches treat it alike.
+        args.api_key = generated_key()
     try:
         configs = configurations(args.config)
         if args.bridge:
@@ -241,7 +261,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.dry_run:
             print(call.preview(config.cwd))
         else:
-            launch(config, call)
+            launch(config, call, args.api_key if args.generate_api_key else None)
         return 0
     except KeyboardInterrupt:
         print(file=sys.stderr)

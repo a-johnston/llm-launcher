@@ -187,6 +187,21 @@ def test_bridge_api_key_outranks_the_environment_keystore(no_environment_keys, m
     assert get(app, "/v1/models", headers={"Authorization": "Bearer cli-key"}).status_code == 200
 
 
+def test_bridge_generate_api_key_prints_a_one_time_key(no_environment_keys, monkeypatch, tmp_path, capsys):
+    app = started_bridge(monkeypatch, tmp_path, ["--generate-api-key"])
+    key = capsys.readouterr().out.split(": ", 1)[1].strip()
+    assert key.startswith("sk-")
+    assert get(app, "/v1/models").status_code == 401
+    assert get(app, "/v1/models", headers={"Authorization": f"Bearer {key}"}).status_code == 200
+    started_bridge(monkeypatch, tmp_path, ["--generate-api-key"])
+    assert capsys.readouterr().out.split(": ", 1)[1].strip() != key
+
+
+def test_bridge_generated_key_permits_a_remote_bind(no_environment_keys, monkeypatch, tmp_path, capsys):
+    started_bridge(monkeypatch, tmp_path, ["--generate-api-key", "--host", "0.0.0.0"])
+    assert capsys.readouterr().out.startswith("Bridge API key for this run: sk-")
+
+
 def test_preset_after_the_keystore_flag_is_still_a_selector(monkeypatch, capsys):
     # `--keystore` takes no value, so the word after it stays a preset rather than becoming a path.
     monkeypatch.setattr(cli, "configurations", lambda _: [])
@@ -200,6 +215,8 @@ def test_preset_after_the_keystore_flag_is_still_a_selector(monkeypatch, capsys)
     [
         (["--keystore"], "--keystore or --keystore-path requires --bridge"),
         (["--keystore-path", "keys.db"], "--keystore or --keystore-path requires --bridge"),
+        (["--bridge", "--api-key", "k", "--generate-api-key"], "--api-key cannot be combined with --generate-api-key"),
+        (["--bridge", "--local", "--generate-api-key"], "--local takes neither"),
         (["--bridge", "--keystore-path", ""], "--keystore-path needs a path"),
         (
             ["--bridge", "--api-key", "k", "--keystore-path", "keys.db"],

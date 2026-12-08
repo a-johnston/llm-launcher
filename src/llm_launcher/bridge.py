@@ -213,6 +213,9 @@ async def serve(configs, args):
         raise LauncherError(str(exc)) from exc
     if not (settings.api_key or settings.keystore) and not _loopback(host):
         raise LauncherError("Non-loopback bridge binds require --api-key, --keystore or CHAT_BRIDGE_API_KEY.")
+    if args.generate_api_key:
+        # Printed only once the bridge will start, and to stdout so log levels cannot hide it.
+        print(f"Bridge API key for this run: {key}", flush=True)
     router = LauncherRouter(configs, args.presets)
     app = create_app(settings, router=router)
     bridge_lifespan = app.router.lifespan_context

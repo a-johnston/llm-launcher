@@ -71,6 +71,7 @@ presets:
 
 - `--local`: Bind to `127.0.0.1` without an API key.
 - `--host ADDRESS`: Override the listen address. For native launches, non-loopback binds require a key from `--api-key` or the backend's configured `api-key-env` variable.
+- `--generate-api-key`: Generate, print, and use a fresh API key.
 - `--dry-run`: Preview the preset command with credentials redacted.
 - `--cors-origin ORIGIN`: Allow a CORS origin. Repeatable; quote `'*'` to pass a wildcard.
 
